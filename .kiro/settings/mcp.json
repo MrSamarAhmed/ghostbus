@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "ghostbus": {
+      "url": "http://127.0.0.1:8000/mcp",
+      "headers": {
+        "Authorization": "Bearer ${GHOSTBUS_MCP_TOKEN}"
+      },
+      "autoApprove": ["get_machine_state", "get_active_alarms", "get_safety_policies"]
+    }
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "machine_id": "P-101",
+  "protocol": "modbus_tcp",
+  "capabilities": [
+    {
+      "command": "RESET",
+      "register_address": 100,
+      "function": 16,
+      "access": "controlled_write",
+      "parameters": {},
+      "approval_required": true,
+      "required_telemetry": [
+        "temperature",
+        "age",
+        "running",
+        "alarm"
+      ],
+      "precondition": "Fresh running pump at or below 90 \u00b0C",
+      "verification": "Clear alarm and healthy running telemetry",
+      "policies": [
+        "TEMP_RESET_001",
+        "VERIFICATION_001"
+      ]
+    },
+    {
+      "command": "COOL_DOWN",
+      "register_address": 100,
+      "function": 16,
+      "access": "controlled_write",
+      "parameters": {},
+      "approval_required": true,
+      "required_telemetry": [
+        "temperature",
+        "age",
+        "running",
+        "alarm"
+      ],
+      "precondition": "Running pump with a thermal alarm",
+      "verification": "Clear alarm and temperature at or below 78 \u00b0C",
+      "policies": [
+        "MACHINE_STATE_001",
+        "VERIFICATION_001"
+      ]
+    },
+    {
+      "command": "EMERGENCY_STOP",
+      "register_address": 100,
+      "function": 16,
+      "access": "controlled_write",
+      "parameters": {},
+      "approval_required": false,
+      "required_telemetry": [
+        "running",
+        "speed"
+      ],
+      "precondition": "Operator session",
+      "verification": "Zero motor speed and stopped motor",
+      "policies": [
+        "EMERGENCY_STOP_001",
+        "VERIFICATION_001"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: ghostbus
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: PORT
+        value: "8000"
+      - key: GHOSTBUS_SECURE_COOKIE
+        value: "1"
+      - key: GHOSTBUS_ENABLE_LIVE
+        value: "0"

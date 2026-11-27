@@ -1,0 +1,14 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Run deterministic simulator properties",
+      "trigger": "PostFileSave",
+      "matcher": "(?:^|/)backend/(machine|modbus)\\.py$",
+      "action": {
+        "type": "command",
+        "command": ".venv/bin/python -m pytest -q tests/test_properties.py"
+      }
+    }
+  ]
+}

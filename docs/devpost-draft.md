@@ -1,0 +1,24 @@
+# GhostBus · Kiroween 2026 Frankenstein
+
+## Tagline
+
+A command firewall between AI clients and legacy industrial machines.
+
+## Project description
+
+Industrial pumps still speak protocols like Modbus TCP. AI tools increasingly speak MCP. GhostBus connects those interfaces and gives operators control over which commands can reach the equipment.
+
+In the demo, a simulated pump reaches 96 °C. Two clients request a reset, and both are blocked by the same 90 °C rule. An operator then approves cooling, but the pump state changes before the command executes. GhostBus refuses the stale approval and records the approved and observed versions. After a fresh preview and approval, a Modbus write starts cooling and an independent read verifies recovery.
+
+TimeMachine replays the incident and compares observed recovery with a simulated motor fault from allowing the rejected reset. The demo requires no model credentials.
+
+## Judge test instructions
+
+Open the app and start a fresh session. Inject overheating and advance three ticks. Select **Trigger unsafe reset** and **Test reset via MCP**. Check the firewall decision and the zero-write counter. Use **Run reference client**, approve cooling and advance one tick before executing. The approval panel shows the refusal. Run the reference client again, approve and execute, then advance four ticks. Open **Compare outcomes** after recovery is verified.
+
+## Items to complete before submission
+
+- Add the deployed application URL, the public GitHub URL and the public YouTube URL.
+- Write the Kiro section from actual development evidence. Record the spec and the resulting code or tests. [Kiro handoff](kiro-handoff.md)
+- Record the demo with the final build. [Demo script](demo-script.md)
+- Review the event’s entry requirements and disclose any incorporated prior work where applicable. [Official rules](https://kiroween.devpost.com/rules)

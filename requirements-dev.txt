@@ -1,0 +1,6 @@
+-c requirements.lock
+
+-r requirements.txt
+pytest==8.4.1
+hypothesis==6.138.13
+pymodbus==3.8.3

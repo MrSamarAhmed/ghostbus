@@ -1,0 +1,16 @@
+services:
+  ghostbus:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      GHOSTBUS_SECURE_COOKIE: ${GHOSTBUS_SECURE_COOKIE:-0}
+      GHOSTBUS_ORIGIN: ${GHOSTBUS_ORIGIN:-}
+      GHOSTBUS_ENABLE_LIVE: ${GHOSTBUS_ENABLE_LIVE:-0}
+      GHOSTBUS_LLM_KEY: ${GHOSTBUS_LLM_KEY:-}
+      GHOSTBUS_LLM_MODEL: ${GHOSTBUS_LLM_MODEL:-}
+      GHOSTBUS_LLM_BASE: ${GHOSTBUS_LLM_BASE:-https://api.openai.com/v1}
+    volumes:
+      - incident-data:/data
+volumes:
+  incident-data:
