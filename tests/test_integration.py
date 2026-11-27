@@ -150,3 +150,37 @@ def test_provider_failure_and_policy_feedback(tmp_path, monkeypatch):
         assert result["diagnosis"]["policy_feedback"][0]["decision"]["policy_id"] == "TEMP_RESET_001"
         assert result["operation"]["status"] == "AWAITING_APPROVAL"
         assert client.get("/api/machine").json()["machine"]["temperature"] == 96
+
+
+def test_unknown_outcome_evidence_is_read_only_and_incident_scoped(tmp_path, monkeypatch):
+    app = create_app(str(tmp_path / "evidence.sqlite"))
+    with TestClient(app) as operator:
+        def post(route, payload=None):
+            return operator.post(f"/api/{route}", json=payload or {}, headers=UI).raise_for_status().json()
+
+        post("session")
+        post("simulator/fault", {"fault": "overheat"})
+        post("simulator/tick", {"count": 3})
+        before = post("simulator/fault", {"fault": "timeout"})
+        operation_id = str(uuid4())
+        route = f"actions/{operation_id}"
+        post("actions", {"action": "COOL_DOWN", "operation_id": operation_id, "state_version": before["version"]})
+        assert operator.get(f"/api/{route}/evidence").status_code == 409
+        post(f"{route}/approve")
+        assert post(f"{route}/execute")["status"] == "OUTCOME_UNKNOWN"
+        trace = operator.get("/api/incident").raise_for_status().json()
+
+        def unexpected_modbus(*args, **kwargs):
+            raise AssertionError("Reading outcome evidence opened a Modbus connection")
+
+        monkeypatch.setattr("backend.service.connected", unexpected_modbus)
+        evidence = operator.get(f"/api/{route}/evidence").raise_for_status().json()
+        assert evidence == {"operation_id": operation_id, "status": "OUTCOME_UNKNOWN",
+                            "reason": "Write acknowledgement missing", "last_confirmed_state": before, "readback": None}
+        assert operator.get("/api/incident").raise_for_status().json() == trace
+        assert operator.get(f"/api/{route}/verification").json()["status"] == "OUTCOME_UNKNOWN"
+
+        operator.cookies.clear()
+        foreign_operator, _ = app.state.service.create()
+        operator.cookies.set("ghostbus_operator", foreign_operator)
+        assert operator.get(f"/api/{route}/evidence").status_code == 404

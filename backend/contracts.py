@@ -84,3 +84,18 @@ class Comparison(TypedDict):
     actual_outcome: str
     modeled_outcome: str
     assumption: str
+
+
+class ModbusReadback(TypedDict):
+    function: int
+    register: int
+    count: int
+    values: list[int]
+
+
+class OperationEvidence(TypedDict):
+    operation_id: str
+    status: Literal["OUTCOME_UNKNOWN"]
+    reason: str | None
+    last_confirmed_state: Machine | None
+    readback: ModbusReadback | None

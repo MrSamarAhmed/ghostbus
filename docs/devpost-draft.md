@@ -16,9 +16,12 @@ TimeMachine replays the incident and compares observed recovery with a simulated
 
 Open the app and start a fresh session. Inject overheating and advance three ticks. Select **Trigger unsafe reset** and **Test reset via MCP**. Check the firewall decision and the zero-write counter. Use **Run reference client**, approve cooling and advance one tick before executing. The approval panel shows the refusal. Run the reference client again, approve and execute, then advance four ticks. Open **Compare outcomes** after recovery is verified.
 
+## How Kiro was used
+
+Kiro CLI read the recovery-workflow spec and drafted a read-only evidence view for commands with an unknown outcome. Its draft informed the audit query, operator UI, and tests for timeout and incident isolation. During integration we corrected how the view distinguishes confirmed readback from simulator state after a missing acknowledgement. The final implementation passed 26 Python tests and three browser tests. [Kiro development record](kiro-handoff.md)
+
 ## Items to complete before submission
 
 - Add the deployed application URL, the public GitHub URL and the public YouTube URL.
-- Write the Kiro section from actual development evidence. Record the spec and the resulting code or tests. [Kiro handoff](kiro-handoff.md)
 - Record the demo with the final build. [Demo script](demo-script.md)
 - Review the event’s entry requirements and disclose any incorporated prior work where applicable. [Official rules](https://kiroween.devpost.com/rules)

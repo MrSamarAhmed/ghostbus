@@ -42,3 +42,7 @@ The interactive adversarial demonstration covers the unsafe reset. Additional ma
 ## Kiroween demo rehearsal
 
 The full browser scenario now checks state-bound approval. Two hot RESET requests leave the pump operation sequence at zero. The operator approves cooling, advances one simulation tick and attempts execution. The gateway records STATE_VERSION_001 with both machine versions and the operation sequence remains at zero. A fresh proposal and approval produce one operation and independently verified recovery. TimeMachine still reports recorded recovery and a modeled fault in the alternate branch. The production build, all 25 Python tests and both browser tests passed. [Stale approval screenshot](screenshots/stale-approval.png)
+
+## Unknown outcome reconciliation
+
+On November 27, 2026, all 26 Python tests, the production frontend build, and all three Playwright cases passed. The added API test exercises a missing write acknowledgement and compares incident history before and after evidence inspection. It also forbids opening a Modbus connection during the read and confirms a second incident receives 404. The browser test shows the unknown outcome and unavailable readback together. [Outcome evidence screenshot](screenshots/outcome-evidence.png)

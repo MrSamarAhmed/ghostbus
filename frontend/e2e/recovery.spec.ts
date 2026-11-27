@@ -62,3 +62,20 @@ test('mobile view has no horizontal document overflow and supports keyboard navi
   await expect(page.getByRole('heading',{name:'Incident trace'})).toBeVisible();
   if(process.env.GHOSTBUS_CAPTURE)await page.screenshot({path:'../docs/screenshots/mobile.png',fullPage:true});
 });
+
+test('unknown outcome exposes recorded evidence without retrying the command', async ({page})=>{
+  await page.goto('/');
+  await expect(page.getByRole('heading',{name:'Machine telemetry'})).toBeVisible();
+  await page.getByRole('button',{name:'Inject overheating'}).click();
+  await page.getByRole('button',{name:'Advance 3 ticks'}).click();
+  await page.getByLabel('Simulated fault').selectOption('timeout');
+  await page.getByRole('button',{name:'Inject fault'}).click();
+  await page.getByRole('button',{name:'Run reference client'}).click();
+  await page.getByRole('button',{name:'Approve cooling'}).click();
+  await page.getByRole('button',{name:'Execute cooling'}).click();
+  await page.getByRole('button',{name:'Inspect outcome evidence'}).click();
+  await expect(page.getByText('Write acknowledgement missing',{exact:true})).toBeVisible();
+  await expect(page.getByText('Unavailable for this operation',{exact:true})).toBeVisible();
+  await expect(page.getByText('Operation outcome unknown.',{exact:true})).toBeVisible();
+  if(process.env.GHOSTBUS_CAPTURE)await page.screenshot({path:'../docs/screenshots/outcome-evidence.png',fullPage:true});
+});

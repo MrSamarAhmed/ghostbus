@@ -201,6 +201,10 @@ def create_app(path: str | None = None, *, serve_ui: bool = True) -> FastAPI:
     def execute(op_id: UUID, token: str = Depends(operator)):
         return service.execute(token, str(op_id))
 
+    @app.get("/api/actions/{op_id}/evidence", response_model=contracts.OperationEvidence)
+    def evidence(op_id: UUID, token: str = Depends(operator)):
+        return service.get_operation_evidence(token, str(op_id))
+
     @app.get("/api/actions/{op_id}/verification", response_model=contracts.Operation)
     def verification(op_id: UUID, token: str = Depends(operator)):
         with service.incident(token, write=False) as inc:

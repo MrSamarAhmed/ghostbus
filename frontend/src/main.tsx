@@ -8,6 +8,12 @@ type Policy = {policy_id:string; observed_temperature:number; threshold:number; 
 type Operation = {requester?:string;correlation_id?:string;id:string; action:string; status:string; state_version:number; policy_version:string; expires_at:number|null; decision:Policy; preview:null|{trajectory:Machine[]; modeled_outcome:string; assumptions:string}};
 type Diagnosis = {mode:string; suspected_fault:string; evidence:string[]; uncertainty:string; expected_outcome:string; proposed_action:string|null; workflow_action:string|null};
 type Snapshot = {incident_id:string; machine:Machine; actions:Operation[]; diagnosis:Diagnosis|null; now:number};
+type EvidenceView = {
+  operation_id:string;
+  reason:string|null;
+  last_confirmed_state:Machine|null;
+  readback:{function:number;register:number;count:number;values:number[]}|null;
+};
 type Event = {sequence:number; timestamp:string; actor:string; event_type:string; state_version:number; event_hash:string; payload:Record<string,unknown>};
 type Trace = {events:Event[]; integrity:boolean; replay_matches:boolean};
 type Comparison = {actual:Machine[]; counterfactual:Machine[]; actual_outcome:string; modeled_outcome:string; assumption:string};
@@ -98,10 +104,10 @@ function App(){
     const timer=window.setInterval(()=>setClock(n=>n+1),1000);
     return ()=>window.clearInterval(timer);
   },[]);
-  const run=async (work:()=>Promise<unknown>)=>{
+  const run=async (work:()=>Promise<unknown>, refreshAfter=true)=>{
     if(busy)return;
     setBusy(true);setMessage('');
-    try{await work();await refresh()}catch(e){setMessage(e instanceof Error?e.message:'Request failed')}
+    try{await work();if(refreshAfter)await refresh()}catch(e){setMessage(e instanceof Error?e.message:'Request failed')}
     finally{setBusy(false)}
   };
   const m=snap?.machine;
@@ -123,6 +129,8 @@ function App(){
   const staleDecision = focus?.status==='STALE' ? trace?.events.slice().reverse().find(event =>
     event.event_type==='STALE' && (event.payload.operation as Operation | undefined)?.id===focus.id
   )?.payload : undefined;
+  const [evidence,setEvidence]=useState<EvidenceView>();
+  const outcomeEvidence=evidence?.operation_id===focus?.id ? evidence : undefined;
   const remaining=focus?.expires_at?Math.max(0,Math.ceil(focus.expires_at-clock)):0;
   return <div className="shell">
     <header className="header">
@@ -196,6 +204,22 @@ function App(){
                   </div>
                 </div>}
                 {terminal&&!staleDecision&&<div className={'verification '+(focus.status==='VERIFIED'?'success':'')}>{focus.status==='VERIFIED'?<CheckCircle2 size={17}/>:<ShieldAlert size={17}/>} {focus.status==='VERIFIED'?(focus.action==='COOL_DOWN'?'Recovery independently verified.':'Command outcome independently verified.'):`Operation ${label(focus.status)}.`}</div>}
+                {focus.status==='OUTCOME_UNKNOWN'&&<>
+                  <button disabled={busy} onClick={()=>run(async()=>setEvidence(await api<EvidenceView>('/actions/'+focus.id+'/evidence')), false)}>Inspect outcome evidence</button>
+                  {outcomeEvidence&&<details open className="preview">
+                    <summary>Recorded outcome evidence</summary>
+                    <dl>
+                      <dt>Operation ID</dt><dd style={{overflowWrap:'anywhere'}}><code>{outcomeEvidence.operation_id}</code></dd>
+                      {outcomeEvidence.reason&&<><dt>Reason</dt><dd>{outcomeEvidence.reason}</dd></>}
+                      <dt>Last confirmed state</dt><dd>{outcomeEvidence.last_confirmed_state ?
+                        `${outcomeEvidence.last_confirmed_state.temperature} °C · v${outcomeEvidence.last_confirmed_state.version} · ${label(outcomeEvidence.last_confirmed_state.status)}` :
+                        'Unavailable'}</dd>
+                      <dt>Modbus readback</dt><dd>{outcomeEvidence.readback ?
+                        `Registers ${outcomeEvidence.readback.register}–${outcomeEvidence.readback.register+outcomeEvidence.readback.count-1} · ${outcomeEvidence.readback.values.join(', ')}` :
+                        'Unavailable for this operation'}</dd>
+                    </dl>
+                  </details>}
+                </>}
               </>:<p>Pending recovery commands appear here with their expected trajectory and approval window.</p>}
             </div>
           </section>

@@ -271,7 +271,7 @@ class Service:
                     return op
                 if approval:
                     approval["used"] = True
-                inc.step(op, "EXECUTING", "executor", decision=decision)
+                inc.step(op, "EXECUTING", "executor", decision=decision, pre_write_state=asdict(current))
                 try:
                     bridge.write(action)
                     inc.event("MODBUS_WRITE_ACK", "adapter", {"function":16,"register":100,"count":9,"operation_id":op_id})
@@ -284,6 +284,36 @@ class Service:
             inc.step(op, "VERIFYING", "verifier")
             self.check_recovery(inc, op)
             return op
+
+    def get_operation_evidence(self, token: str, op_id: str) -> dict:
+        with self.incident(token, write=False) as inc:
+            op = inc.operation(op_id)
+            if op["status"] != "OUTCOME_UNKNOWN":
+                raise DomainError(409, "Evidence is available for unknown outcomes", "EVIDENCE_001")
+
+            last_confirmed_state = None
+            readback = None
+            reason = None
+            for event in inc.events():
+                payload = event["payload"]
+                if payload.get("operation", {}).get("id") != op_id and payload.get("operation_id") != op_id:
+                    continue
+                kind = event["event_type"]
+                if kind == "PROPOSED":
+                    last_confirmed_state = payload.get("basis")
+                elif kind == "EXECUTING":
+                    last_confirmed_state = payload.get("pre_write_state", last_confirmed_state)
+                elif kind == "MODBUS_READBACK":
+                    readback = {key: payload[key] for key in ("function", "register", "count", "values")}
+                elif kind == "VERIFICATION_SAMPLE":
+                    last_confirmed_state = payload["measured"]
+                elif kind == "OUTCOME_UNKNOWN":
+                    last_confirmed_state = payload.get("measured", last_confirmed_state)
+                    reason = payload.get("reason")
+                    break
+
+            return dict(operation_id=op_id, status=op["status"], reason=reason,
+                        last_confirmed_state=last_confirmed_state, readback=readback)
 
     @staticmethod
     def check_recovery(inc: Incident, op: dict) -> None:
