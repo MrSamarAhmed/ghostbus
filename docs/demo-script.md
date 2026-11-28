@@ -9,6 +9,6 @@
 | 1:52–2:04 | Open Compare outcomes. Show actual recovery and the modeled motor fault. | “TimeMachine ties the decisions to the incident record. The hypothetical branch models what could happen if the hot reset were allowed.” |
 | 2:04–2:40 | Show the saved MCP read and the two completed file-save hooks in the Kiro evidence. | “Kiro drafted the timeout evidence view from the recovery spec. We reviewed and integrated the draft. Kiro also called the running simulator over MCP and automatically ran the protocol and simulator tests on a file save.” |
 
-Record from the hosted submission build after rehearsing in a fresh browser. Match the function 16 payload at register 100 to a function 3 readback at register 0 by operation ID. Show the final recovery status in the same sequence. [Kiro evidence](kiro-evidence.md)
+Record from the hosted submission build after rehearsing in a fresh browser. Expand **Protocol inspector** to show the write acknowledgement at function 16, register 100 and the latest matching readback at function 3, register 0 under one operation ID. Show the final recovery status in the same sequence. Expand **All protocol exchanges** if you need the individual event payloads. [Protocol inspector screenshot](screenshots/protocol-evidence.png) · [Kiro evidence](kiro-evidence.md)
 
 Rehearse with the [verification script](../scripts/verify.sh). Use the recorded footage of the working app and keep the final video under three minutes. [Official Kiroween rules](https://kiroween.devpost.com/rules)

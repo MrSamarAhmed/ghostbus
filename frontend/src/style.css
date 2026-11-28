@@ -86,3 +86,13 @@ footer{display:flex;align-items:center;justify-content:space-between;gap:12px;bo
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
 
 .topology{margin-bottom:15px}.route{display:flex;gap:8px;flex-wrap:wrap}.route strong{border-left:2px solid var(--mint);background:#202925;padding:8px 12px;font:600 .85rem var(--mono)}.topology pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.pump .unconfirmed{color:var(--amber)}
+.protocol-inspector>summary{color:#e7eae7;font-weight:650}
+.protocol-operation{margin:8px 0;overflow-wrap:anywhere}
+.protocol-operation code{color:var(--mint);font-family:var(--mono)}
+.protocol-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:8px}
+.protocol-exchange{background:#202925;border:1px solid #394640;border-radius:5px;padding:8px 10px;min-width:0}
+.protocol-exchange p,.protocol-trace{font-size:.86rem}
+.protocol-trace{margin-top:8px;color:var(--muted)}
+.protocol-trace ol{margin:8px 0 0;padding-left:20px}
+.protocol-trace pre{margin:4px 0 10px;font-size:.75rem}

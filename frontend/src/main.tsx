@@ -60,10 +60,13 @@ function Chart({points,alternative,compact=false}:{points:Machine[];alternative?
     {alternative&&<polyline fill="none" stroke="var(--amber)" strokeWidth="2.5" strokeDasharray="6 4" points={line(alternative)}/>}
   </svg>;
 }
-function Pump({machine:m}:{machine:Machine}){
-  const stroke=m.status==='CRITICAL'?'var(--red)':m.status==='WARNING'?'var(--amber)':'var(--mint)';
+function Pump({machine:m,uncertain}:{machine:Machine;uncertain:boolean}){
+  const stroke=uncertain||m.status==='WARNING'?'var(--amber)':m.status==='CRITICAL'?'var(--red)':'var(--mint)';
+  const status=uncertain
+    ? (m.cooling?'Cooling unconfirmed':'Simulator state')
+    : (m.cooling?'Cooling active':m.running?'Motor running':'Motor stopped');
   return <figure className="pump">
-    <svg viewBox="0 0 310 196" role="img" aria-label={`Centrifugal pump schematic, motor ${m.running?'running':'stopped'}`}>
+    <svg viewBox="0 0 310 196" role="img" aria-label={`Centrifugal pump schematic, ${status.toLowerCase()}`}>
       <defs><pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M16 0H0V16" fill="none" stroke="#29302e" strokeWidth="1"/></pattern></defs>
       <rect width="310" height="196" rx="5" fill="url(#grid)"/>
       <g fill="none" stroke="#697572" strokeWidth="1.25">
@@ -76,8 +79,43 @@ function Pump({machine:m}:{machine:Machine}){
       </g>
       <text x="31" y="159">INLET</text><text x="210" y="67">MOTOR</text><text x="131" y="18">DISCHARGE</text>
     </svg>
-    <figcaption><span>P-101 · Centrifugal pump</span><span>{m.cooling?'Cooling active':m.running?'Motor running':'Motor stopped'}</span></figcaption>
+    <figcaption><span>P-101 · Centrifugal pump</span><span className={uncertain?'unconfirmed':undefined}>{status}</span></figcaption>
   </figure>;
+}
+
+function ProtocolInspector({events}:{events:Event[]}){
+  const exchanges=events.filter(event=>event.event_type==='MODBUS_WRITE_ACK'||event.event_type==='MODBUS_READBACK');
+  const latest=exchanges.at(-1);
+  const operationId=latest?.payload.operation_id;
+  const operationEvents=typeof operationId==='string'
+    ? exchanges.filter(event=>event.payload.operation_id===operationId)
+    : [];
+  const write=operationEvents.find(event=>event.event_type==='MODBUS_WRITE_ACK');
+  const read=operationEvents.filter(event=>event.event_type==='MODBUS_READBACK'&&(!write||event.sequence>write.sequence)).at(-1);
+
+  return <details className="protocol-inspector">
+    <summary>Protocol inspector</summary>
+    {typeof operationId==='string'&&<section aria-label="Latest Modbus operation">
+      <p className="protocol-operation"><span>Operation ID</span> <code>{operationId}</code></p>
+      <div className="protocol-pair">
+        {([{title:'Write acknowledgement',event:write},{title:'Independent readback',event:read}]).map(({title,event})=>
+          <section className="protocol-exchange" key={title}>
+            <h3>{title}</h3>
+            {event?<p>Function {String(event.payload.function)} · Register {String(event.payload.register)} · {String(event.payload.count)} registers</p>
+              :<p>Unavailable for this operation.</p>}
+          </section>)}
+      </div>
+    </section>}
+    {!latest?<p>No command write acknowledged in this incident.</p>:<details className="protocol-trace">
+      <summary>All protocol exchanges ({exchanges.length})</summary>
+      <ol>
+        {exchanges.map(event=><li key={event.sequence}>
+          <strong>{event.event_type}</strong> · v{event.state_version}
+          <pre>{JSON.stringify(event.payload)}</pre>
+        </li>)}
+      </ol>
+    </details>}
+  </details>;
 }
 
 function App(){
@@ -163,7 +201,7 @@ function App(){
           <div className="panel-body"><div className="route">{['MCP / API','Capability manifest','Policy firewall','Authorization','Modbus adapter','Pump P-101'].map(item=><strong key={item}>{item}</strong>)}</div>
           <div className="machine-footer"><span>OBSERVED ACTORS <b>{[...new Set(trace?.events.map(e=>e.actor))].join(', ')}</b></span><span>SIMULATED OPERATIONS <b>{m.operation_sequence}</b></span><span>ACKNOWLEDGED WRITES <b>{trace?.events.filter(e=>e.event_type==='MODBUS_WRITE_ACK').length??0}</b></span></div>
           {ops[0]&&<p>Latest command <strong>{ops[0].action}</strong> · {label(ops[0].status)} · {String((ops[0].id===focus?.id ? staleDecision?.policy_id : undefined) ?? ops[0].decision.policy_id)} · {ops[0].requester} · {ops[0].correlation_id?.slice(0,12)}</p>}
-          <details><summary>Protocol inspector</summary>{trace?.events.some(e=>['MODBUS_WRITE_ACK','MODBUS_READBACK'].includes(e.event_type))?trace.events.filter(e=>['MODBUS_WRITE_ACK','MODBUS_READBACK'].includes(e.event_type)).map(e=><pre key={e.sequence}>{JSON.stringify(e.payload,null,2)}</pre>):<p>No command write acknowledged in this incident.</p>}</details>
+          <ProtocolInspector events={trace?.events??[]}/>
           </div></section>
         <div className="grid">
           <section className="panel overview">
@@ -177,7 +215,7 @@ function App(){
             </div>
             <div className="machine-body">
               <div className="trend"><div className="subheading"><h3>Temperature trend</h3><span className="mono">°C / sample</span></div><Chart points={history.length?history:[m]}/><div className="legend"><span><i className="line-dot"/>Measured temperature</span><span><i className="dash"/>Reset limit · 90 °C</span></div></div>
-              <Pump machine={m}/>
+              <Pump machine={m} uncertain={uncertain}/>
             </div>
             <div className="machine-footer"><span>ALARM <b>{alarmNames[m.alarm]}</b></span><span>TELEMETRY <b>{m.age>2?'Stale':'Fresh'}</b></span><span>STATE <b>v{m.version}</b></span><span>TICK <b>{m.tick}</b></span></div>
           </section>

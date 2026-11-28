@@ -14,11 +14,13 @@ TimeMachine reconstructs the incident from recorded events and compares observed
 
 ## Judge test instructions
 
-Open the app and start a fresh session. Inject overheating and advance three ticks. Select **Trigger unsafe reset** and **Test reset via MCP**. Check the firewall decision and the zero-write counter. Use **Run reference client**, approve cooling and advance one tick before executing. The approval panel shows the refusal. Run the reference client again, approve and execute, then advance three ticks and one more tick. Open **Compare outcomes** after recovery is verified.
+Open the app and start a fresh session. Inject overheating and advance three ticks. Select **Trigger unsafe reset** and **Test reset via MCP**. Check the firewall decision and the zero-write counter. Use **Run reference client**, approve cooling and advance one tick before executing. The approval panel shows the refusal. Run the reference client again, approve and execute, then advance three ticks and one more tick. After recovery is verified, open **Protocol inspector** to see the write acknowledgement and independent readback under one operation ID. Select **Compare outcomes** to view the alternate scenario.
 
 ## How Kiro was used
 
 Kiro CLI read the recovery-workflow spec and drafted a read-only evidence view for commands with an unknown outcome. Its draft informed the audit query, operator UI, and tests for timeout and incident isolation. During integration we corrected how the view distinguishes confirmed readback from simulator state after a missing acknowledgement. The submission build passed 29 Python tests, three browser tests, and the production build. In a separate Kiro CLI session, the GhostBus MCP tool returned 72 °C and NORMAL from the running simulator. Kiro also triggered two file-save hooks automatically. They passed one protocol test and four simulator property tests. [Kiro development record](kiro-handoff.md) · [Saved MCP and hook evidence](kiro-evidence.md)
+
+Kiro's saved sessions show that it loaded the repository steering for architecture, safety, and testing during both the MCP read and the file-save verification. The property-test hook ran Hypothesis checks that generate temperatures above the reset limit, simulator command sequences, and guarded-execution cases to verify determinism, idempotency, and replay consistency. [Steering](../.kiro/steering) · [Property tests](../tests/test_properties.py)
 
 ## Items to complete before submission
 

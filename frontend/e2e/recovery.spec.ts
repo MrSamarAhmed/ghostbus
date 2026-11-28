@@ -40,6 +40,15 @@ test('blocked reset, approved cooling, verified recovery, and forensic compariso
   await page.getByRole('button',{name:'Advance 3 ticks'}).click();
   await page.getByRole('button',{name:'Advance 1 tick',exact:true}).click();
   await expect(page.getByText('Recovery independently verified.')).toBeVisible();
+  await page.getByText('Protocol inspector',{exact:true}).click();
+  const protocol = page.getByRole('region',{name:'Latest Modbus operation'});
+  const verifiedState = await (await page.request.get('/api/machine')).json();
+  await expect(protocol.getByText(verifiedState.actions.at(-1).id,{exact:true})).toBeVisible();
+  await expect(protocol.getByText('Function 16 · Register 100 · 9 registers',{exact:true})).toBeVisible();
+  await expect(protocol.getByText('Function 3 · Register 0 · 15 registers',{exact:true})).toBeVisible();
+  if(process.env.GHOSTBUS_CAPTURE)await page.locator('.topology').screenshot({path:'../docs/screenshots/protocol-evidence.png'});
+  await page.getByText(/All protocol exchanges/).click();
+  await expect(page.getByText('MODBUS_WRITE_ACK',{exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Compare outcomes'}).click();
   await expect(page.getByRole('heading',{name:'Actual vs. counterfactual'})).toBeVisible();
   await expect(page.getByText('Integrity verified')).toBeVisible();
@@ -80,6 +89,7 @@ test('unknown outcome exposes recorded evidence without retrying the command', a
   await expect(page.getByText('Write acknowledgement missing',{exact:true})).toBeVisible();
   await expect(page.getByText('Unavailable for this operation',{exact:true})).toBeVisible();
   await expect(page.getByText('Simulator continuation',{exact:true})).toBeVisible();
+  await expect(page.getByText('Cooling unconfirmed',{exact:true})).toBeVisible();
   await expect(page.getByText('Operation outcome unknown.',{exact:true})).toBeVisible();
   if(process.env.GHOSTBUS_CAPTURE)await page.screenshot({path:'../docs/screenshots/outcome-evidence.png',fullPage:true});
 });
