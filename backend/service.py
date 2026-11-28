@@ -264,7 +264,7 @@ class Service:
     def execute(self, token: str, op_id: str, role: str = "operator") -> dict:
         with self.incident(token, role) as inc:
             op = inc.operation(op_id)
-            if op["status"] in {"VERIFYING", "VERIFIED", "FAILED", "OUTCOME_UNKNOWN"}:
+            if op["status"] in {"VERIFYING", "VERIFIED", "FAILED", "OUTCOME_UNKNOWN", "STALE", "EXPIRED"}:
                 return op
             if op["status"] != "APPROVED":
                 raise DomainError(409, "Execution requires a currently approved operation", "APPROVAL_001")
@@ -412,7 +412,7 @@ class Service:
             raise DomainError(404, "A temperature-blocked reset is required for comparison")
         initial = anchor["payload"]["basis"]
         actual = [initial] + [e["payload"]["state"] for e in events if e["sequence"] > anchor["sequence"]
-                              and e["event_type"] == "MACHINE_TRANSITION"]
+                              and e["event_type"] in {"FAULT_INJECTED", "MACHINE_TRANSITION"}]
         simulated = simulate(Machine(**initial), "RESET")
         return dict(actual=actual, counterfactual=simulated, anchor=anchor["event_id"],
                     actual_outcome=actual[-1]["status"], modeled_outcome=simulated[-1]["status"],
