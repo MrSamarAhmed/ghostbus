@@ -14,11 +14,11 @@ TimeMachine reconstructs the incident from recorded events and compares observed
 
 ## Judge test instructions
 
-Open the app and start a fresh session. Inject overheating and advance three ticks. Select **Trigger unsafe reset** and **Test reset via MCP**. Check the firewall decision and the zero-write counter. Use **Run reference client**, approve cooling and advance one tick before executing. The approval panel shows the refusal. Run the reference client again, approve and execute, then advance four ticks. Open **Compare outcomes** after recovery is verified.
+Open the app and start a fresh session. Inject overheating and advance three ticks. Select **Trigger unsafe reset** and **Test reset via MCP**. Check the firewall decision and the zero-write counter. Use **Run reference client**, approve cooling and advance one tick before executing. The approval panel shows the refusal. Run the reference client again, approve and execute, then advance three ticks and one more tick. Open **Compare outcomes** after recovery is verified.
 
 ## How Kiro was used
 
-Kiro CLI read the recovery-workflow spec and drafted a read-only evidence view for commands with an unknown outcome. Its draft informed the audit query, operator UI, and tests for timeout and incident isolation. During integration we corrected how the view distinguishes confirmed readback from simulator state after a missing acknowledgement. The final implementation passed 26 Python tests and three browser tests. In a separate Kiro CLI session, the GhostBus MCP tool returned 72 °C and NORMAL from the running simulator. [Kiro development record](kiro-handoff.md)
+Kiro CLI read the recovery-workflow spec and drafted a read-only evidence view for commands with an unknown outcome. Its draft informed the audit query, operator UI, and tests for timeout and incident isolation. During integration we corrected how the view distinguishes confirmed readback from simulator state after a missing acknowledgement. The final implementation passed 26 Python tests and three browser tests. In a separate Kiro CLI session, the GhostBus MCP tool returned 72 °C and NORMAL from the running simulator. [Kiro development record](kiro-handoff.md) · [Saved MCP result excerpt](kiro-evidence.md)
 
 ## Items to complete before submission
 

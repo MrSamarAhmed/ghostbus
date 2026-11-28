@@ -46,3 +46,7 @@ The full browser scenario now checks state-bound approval. Two hot RESET request
 ## Unknown outcome reconciliation
 
 On November 27, 2026, all 26 Python tests, the production frontend build, and all three Playwright cases passed. The added API test exercises a missing write acknowledgement and compares incident history before and after evidence inspection. It also forbids opening a Modbus connection during the read and confirms a second incident receives 404. The browser test shows the unknown outcome and unavailable readback together. [Outcome evidence screenshot](screenshots/outcome-evidence.png)
+
+## Audit fixes
+
+The audit follow-up passed 29 Python tests, the production frontend build and three Playwright tests. New coverage verifies stale-cookie recovery, revocation of old operator and MCP credentials, the request body limit, read-only capability inspection, and rejection of a changed approval preview. The browser checks show both blocked request origins and flag simulator continuation after an unknown write outcome. [Recorded Kiro MCP evidence](kiro-evidence.md)
