@@ -67,6 +67,41 @@ def create_app(path: str | None = None, *, serve_ui: bool = True) -> FastAPI:
     app.state.service = service
     ui = [Depends(browser_mutation)]
 
+    class RequestSizeLimit:
+        def __init__(self, app):
+            self.app = app
+
+        async def __call__(self, scope, receive, send):
+            if scope["type"] != "http" or scope["method"] not in {"POST", "PUT", "PATCH"}:
+                await self.app(scope, receive, send)
+                return
+
+            body = bytearray()
+            while True:
+                message = await receive()
+                if message["type"] == "http.disconnect":
+                    return
+                body.extend(message.get("body", b""))
+                if len(body) > 64 * 1024:
+                    response = JSONResponse({"code": "REQUEST_TOO_LARGE", "message": "Request exceeds 64 KiB"}, 413)
+                    await response(scope, receive, send)
+                    return
+                if not message.get("more_body", False):
+                    break
+
+            sent = False
+
+            async def limited_receive():
+                nonlocal sent
+                if sent:
+                    return await receive()
+                sent = True
+                return {"type": "http.request", "body": bytes(body), "more_body": False}
+
+            await self.app(scope, limited_receive, send)
+
+    app.add_middleware(RequestSizeLimit)
+
     @app.middleware("http")
     async def restrict_mcp(request: Request, call_next):
         if request.url.path == "/mcp" or request.url.path.startswith("/mcp/"):
@@ -103,8 +138,8 @@ def create_app(path: str | None = None, *, serve_ui: bool = True) -> FastAPI:
     @app.get("/api/capabilities")
     def capabilities(token: str = Depends(operator)):
         from .capabilities import PROFILE
-        with service.incident(token) as inc:
-            inc.event("CAPABILITIES_DISCOVERED", "operator", {"protocol": PROFILE.protocol})
+        with service.incident(token, write=False):
+            pass
         return PROFILE.model_dump(mode="json")
 
     @app.get("/api/gateway")
@@ -124,6 +159,10 @@ def create_app(path: str | None = None, *, serve_ui: bool = True) -> FastAPI:
         return [event for event in service.trace(token)["events"]
                 if event["event_type"] in {"MODBUS_WRITE_ACK", "MODBUS_READBACK", "COMMUNICATION_ERROR", "SENSOR_OBSERVED"}]
 
+    @app.get("/api/demo-config")
+    def demo_config():
+        return {"live_provider_available": agent.live_provider_available()}
+
     @app.get("/api/health")
     def health():
         with service.transaction(write=False) as db:
@@ -139,16 +178,15 @@ def create_app(path: str | None = None, *, serve_ui: bool = True) -> FastAPI:
                 raise
         return new_session(response)
 
-    def new_session(response: Response):
-        token, _ = service.create()
+    def new_session(response: Response, replace_operator: str = ""):
+        token, _ = service.create(replace_operator)
         response.set_cookie(COOKIE, token, httponly=True, samesite="strict",
                             secure=os.getenv("GHOSTBUS_SECURE_COOKIE") == "1", max_age=86400 * 7)
         return service.current(token)
 
     @app.post("/api/session/reset", response_model=contracts.Snapshot, dependencies=ui)
     def reset_session(response: Response, token: str = Depends(operator)):
-        service.current(token)
-        return new_session(response)
+        return new_session(response, replace_operator=token)
 
     @app.post("/api/mcp/capability", dependencies=ui)
     def capability(token: str = Depends(operator)):

@@ -21,3 +21,6 @@ From two independent browsers, check that one session cannot affect the other. T
 ## Render judging demo
 
 The root `render.yaml` provisions a free Docker web service with HTTPS and the existing health check. Create a Blueprint in Render from the public GhostBus repository. Test the assigned URL in a fresh browser session and complete the walkthrough before using that URL on Devpost. The free service can sleep when idle and its disk is ephemeral, so a restart can clear previous simulator sessions. Configure `GHOSTBUS_ORIGIN` to the assigned HTTPS origin if you enable browser-originated requests directly against `/mcp`. The console exercises MCP through the server-side reference client. [Render Blueprint reference](https://render.com/docs/blueprint-spec) · [Render free service limits](https://render.com/docs/free)
+
+
+New simulator sessions are capped at 60 per minute and 1,000 retained incidents. Sessions expire after seven days, and new session creation clears expired incident data. API and MCP request bodies are limited to 64 KiB. Resetting a valid operator session revokes its operator and MCP credentials atomically. Reset also accepts an expired session cookie so a hosted restart can recover without requiring a reload.

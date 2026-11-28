@@ -10,7 +10,7 @@ Industrial pumps still speak protocols like Modbus TCP. AI tools increasingly sp
 
 In the demo, a simulated pump reaches 96 °C. Two clients request a reset, and both are blocked by the same 90 °C rule. An operator then approves cooling, but the pump state changes before the command executes. GhostBus refuses the stale approval and records the approved and observed versions. After a fresh preview and approval, a Modbus write starts cooling and an independent read verifies recovery.
 
-TimeMachine replays the incident and compares observed recovery with a simulated motor fault from allowing the rejected reset. The demo requires no model credentials.
+TimeMachine reconstructs the incident from recorded events and compares observed recovery with a simulated motor fault from allowing the rejected reset. The demo requires no model credentials.
 
 ## Judge test instructions
 
@@ -22,6 +22,6 @@ Kiro CLI read the recovery-workflow spec and drafted a read-only evidence view f
 
 ## Items to complete before submission
 
-- Add the deployed application URL, the public GitHub URL and the public YouTube URL.
+- Add the deployed application URL and public YouTube URL. The [public GitHub repository](https://github.com/MrSamarAhmed/ghostbus) is ready.
 - Record the demo with the final build. [Demo script](demo-script.md)
-- Review the event’s entry requirements and disclose any incorporated prior work where applicable. [Official rules](https://kiroween.devpost.com/rules)
+- Prior-work disclosure. ORBIT Machine Guardian is a separate earlier project. GhostBus incorporates no ORBIT code. [Differentiation](differentiation.md) · [Official rules](https://kiroween.devpost.com/rules)

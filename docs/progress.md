@@ -10,7 +10,7 @@
 | 5 MCP and AI | SDK client exchange and labeled demonstration mode | Passed SDK and container HTTP workflow. External live provider unverified |
 | 6 Operator console | Full browser walkthrough and mobile navigation | Passed Playwright checks |
 | 7 Hardening | Automated checks, dependencies, replay integrity and session boundaries | 24 Python tests and 2 browser tests passed. Runtime and frontend dependency audit clear |
-| 8 Release | Reproducible local startup, release docs and handoff | Local build and container verified. Public release and genuine Kiro work pending |
+| 8 Release | Reproducible local startup, release docs and handoff | Local build and container verified. Public release and Kiro CLI draft and authenticated MCP read verified. Hook execution remains unverified |
 
 Each phase depends on the preceding gate. [Verification report](verification-report.md) · [Kiro handoff](kiro-handoff.md) · [Deployment](deployment.md)
 

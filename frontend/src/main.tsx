@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { Activity, ArrowDownToLine, AudioLines, Bot, CheckCircle2, CircleGauge, Cpu, Flame, GitFork, History, Play, RotateCcw, ShieldAlert, ShieldCheck, Square, Timer } from 'lucide-react';
 import './style.css';
 
-type Machine = {temperature:number; pressure:number; vibration:number; speed:number; running:boolean; cooling:boolean; alarm:number; version:number; tick:number; age:number; fault:string; status:string};
+type Machine = {temperature:number; pressure:number; vibration:number; speed:number; running:boolean; cooling:boolean; alarm:number; version:number; operation_sequence:number; tick:number; age:number; fault:string; status:string};
 type Policy = {policy_id:string; observed_temperature:number; threshold:number; reason:string; decision:string};
 type Operation = {requester?:string;correlation_id?:string;id:string; action:string; status:string; state_version:number; policy_version:string; expires_at:number|null; decision:Policy; preview:null|{trajectory:Machine[]; modeled_outcome:string; assumptions:string}};
 type Diagnosis = {mode:string; suspected_fault:string; evidence:string[]; uncertainty:string; expected_outcome:string; proposed_action:string|null; workflow_action:string|null};
@@ -20,6 +20,7 @@ type Comparison = {actual:Machine[]; counterfactual:Machine[]; actual_outcome:st
 type Outcome = {available:boolean; message?:string};
 
 const names:Record<string,string> = {COOL_DOWN:'Cool down', RESET:'Reset pump', EMERGENCY_STOP:'Emergency stop'};
+const requesterNames:Record<string,string> = {operator:'Operator HTTP', delegate:'Built-in MCP delegate', agent:'External MCP client'};
 const label = (name:string) => name.replaceAll('_',' ').toLowerCase();
 const alarmNames = ['Clear','High temperature','Critical temperature','Pump fault'];
 const operationId = () => typeof crypto.randomUUID === 'function' ? crypto.randomUUID() :
@@ -33,6 +34,7 @@ async function api<T>(path:string, data?:unknown):Promise<T>{
     method:'POST', headers:{'content-type':'application/json','x-ghostbus-ui':'1'}, body:JSON.stringify(data)
   });
   const body = await result.json();
+  if (result.status===401 && path!=='/session/reset') throw new Error('Session expired. Select Reset session to start fresh.');
   if (!result.ok) throw new Error(body.message || 'Request failed');
   return body as T;
 }
@@ -83,6 +85,7 @@ function App(){
   const [comparison,setComparison]=useState<Comparison>(); const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState(''); const [tab,setTab]=useState<'overview'|'incident'>('overview');
   const [mode,setMode]=useState<'demo'|'live'>('demo'); const [clock,setClock]=useState(Date.now()/1000);
+  const [liveProvider,setLiveProvider]=useState(false);
   const [capability,setCapability]=useState(''); const [fault,setFault]=useState('overheat');
   const refresh=async ()=>{
     const [status,history] = await Promise.all([api<Snapshot>('/machine'),api<Trace>('/incident')]);
@@ -90,6 +93,9 @@ function App(){
   };
   useEffect(()=>{
     let active=true;
+    api<{live_provider_available:boolean}>('/demo-config').then(config=>{
+      if(active)setLiveProvider(config.live_provider_available);
+    }).catch(()=>{});
     api<Snapshot>('/session',{}).then(async state=>{
       if(active){setSnap(state);await refresh();}
     }).catch(e=>{if(active)setMessage(e.message)});
@@ -112,7 +118,9 @@ function App(){
   };
   const m=snap?.machine;
   const ops=[...snap?.actions??[]].reverse();
-  const blocked=ops.find(a=>a.status==='BLOCKED');
+  const blocks=ops.filter(a=>a.status==='BLOCKED');
+  const blocked=blocks.find(a=>a.decision.policy_id==='TEMP_RESET_001') ?? blocks[0];
+  const uncertain=ops.some(a=>a.status==='OUTCOME_UNKNOWN');
   const focus=ops.find(a=>a.status!=='BLOCKED');
   const history=trace?.events.filter(e=>['SESSION_STARTED','MACHINE_TRANSITION'].includes(e.event_type)).map(e=>e.payload.state as Machine)??[];
   const submit=async (action:string)=>{
@@ -153,13 +161,14 @@ function App(){
       {m&&tab==='overview'&&<>
         <section className="panel topology"><PanelTitle icon={<GitFork size={18}/>} title="Gateway topology" aside={<Tag>Modbus TCP</Tag>}/>
           <div className="panel-body"><div className="route">{['MCP / API','Capability manifest','Policy firewall','Authorization','Modbus adapter','Pump P-101'].map(item=><strong key={item}>{item}</strong>)}</div>
-          <div className="machine-footer"><span>OBSERVED ACTORS <b>{[...new Set(trace?.events.map(e=>e.actor))].join(', ')}</b></span><span>ACKNOWLEDGED WRITES <b>{trace?.events.filter(e=>e.event_type==='MODBUS_WRITE_ACK').length??0}</b></span></div>
+          <div className="machine-footer"><span>OBSERVED ACTORS <b>{[...new Set(trace?.events.map(e=>e.actor))].join(', ')}</b></span><span>SIMULATED OPERATIONS <b>{m.operation_sequence}</b></span><span>ACKNOWLEDGED WRITES <b>{trace?.events.filter(e=>e.event_type==='MODBUS_WRITE_ACK').length??0}</b></span></div>
           {ops[0]&&<p>Latest command <strong>{ops[0].action}</strong> · {label(ops[0].status)} · {String((ops[0].id===focus?.id ? staleDecision?.policy_id : undefined) ?? ops[0].decision.policy_id)} · {ops[0].requester} · {ops[0].correlation_id?.slice(0,12)}</p>}
           <details><summary>Protocol inspector</summary>{trace?.events.some(e=>['MODBUS_WRITE_ACK','MODBUS_READBACK'].includes(e.event_type))?trace.events.filter(e=>['MODBUS_WRITE_ACK','MODBUS_READBACK'].includes(e.event_type)).map(e=><pre key={e.sequence}>{JSON.stringify(e.payload,null,2)}</pre>):<p>No command write acknowledged in this incident.</p>}</details>
           </div></section>
         <div className="grid">
           <section className="panel overview">
-            <PanelTitle icon={<CircleGauge size={18}/>} title="Machine telemetry" aside={<Tag tone={m.status==='CRITICAL'?'red':m.status==='WARNING'?'amber':'mint'}>{label(m.status)}</Tag>}/>
+            <PanelTitle icon={<CircleGauge size={18}/>} title="Machine telemetry" aside={<Tag tone={uncertain?'amber':m.status==='CRITICAL'?'red':m.status==='WARNING'?'amber':'mint'}>{uncertain?'Simulator continuation':label(m.status)}</Tag>}/>
+            {uncertain&&<div className="panel-body verification" role="status"><ShieldAlert size={17}/>A command outcome is unknown. Simulated telemetry does not confirm that command. Check the recorded evidence.</div>}
             <div className="metrics">
               {[[Flame,'Temperature',m.temperature.toFixed(1),'°C'],[CircleGauge,'Pressure',(m.pressure/10).toFixed(1),'bar'],[Activity,'Vibration',(m.vibration/10).toFixed(1),'mm/s'],[Cpu,'Motor speed',m.speed.toLocaleString('en-US'),'rpm']].map(([Icon,title,value,unit])=>{
                 const MetricIcon=Icon as typeof Cpu;
@@ -175,14 +184,17 @@ function App(){
           <div className="stack">
             <section className={'panel interlock '+(blocked?'has-block':'')}>
               <PanelTitle icon={<ShieldAlert size={18}/>} title="Safety interlock" aside={<Tag tone={blocked?'red':'mint'}>{blocked?'Blocked':'Enforced'}</Tag>}/>
-              {blocked?<div className="panel-body"><h3>{names[blocked.action]} rejected</h3><p>{blocked.decision.reason}.</p><div className="evidence"><span>POLICY <b>{blocked.decision.policy_id}</b></span><span>OBSERVED <b>{blocked.decision.observed_temperature} °C</b></span><span>LIMIT <b>{blocked.decision.threshold} °C</b></span></div></div>:
+              {blocked?<div className="panel-body"><h3>{names[blocked.action]} rejected</h3><p>{blocked.decision.reason}.</p><div className="evidence"><span>POLICY <b>{blocked.decision.policy_id}</b></span><span>OBSERVED <b>{blocked.decision.observed_temperature} °C</b></span><span>LIMIT <b>{blocked.decision.threshold} °C</b></span></div>
+                <ul className="diagnosis" aria-label="Recently blocked requests">
+                  {blocks.slice(0,5).map(op=><li key={op.id}>{requesterNames[op.requester??'']??'Unknown requester'} · {names[op.action]} blocked · <span>{op.decision.policy_id} ({op.decision.observed_temperature} °C)</span></li>)}
+                </ul></div>:
                 <div className="panel-body"><p>Reset is blocked above <strong>90 °C</strong>. Normal commands require operator approval and a fresh machine state.</p></div>}
             </section>
             <section className="panel operator">
               <PanelTitle icon={<Bot size={18}/>} title="Reference client" aside={<Tag>{snap?.diagnosis?.mode==='live'?'Live provider':'Demonstration mode'}</Tag>}/>
               <div className="panel-body">
                 {snap?.diagnosis?<><h3>{snap.diagnosis.suspected_fault}</h3><ul className="diagnosis">{snap.diagnosis.evidence.map((e,i)=><li key={i}>{e}</li>)}</ul><p>{snap.diagnosis.uncertainty}</p><p>{snap.diagnosis.expected_outcome}</p>{snap.diagnosis.workflow_action&&<p>Proposal <b>{names[snap.diagnosis.workflow_action]}</b></p>}</>:<p>Read telemetry, alarms, and incident history through MCP to propose a recovery action.</p>}
-                <div className="buttons"><label className="sr-only" htmlFor="operator-mode">Operator mode</label><select id="operator-mode" value={mode} onChange={e=>setMode(e.target.value as 'demo'|'live')}><option value="demo">Demonstration</option><option value="live">Live provider</option></select><button className="primary" disabled={busy} onClick={()=>run(diagnose)}><Play size={15}/>Run reference client</button></div>
+                <div className="buttons"><label className="sr-only" htmlFor="operator-mode">Operator mode</label><select id="operator-mode" value={mode} onChange={e=>setMode(e.target.value as 'demo'|'live')}><option value="demo">Demonstration</option>{liveProvider&&<option value="live">Live provider</option>}</select><button className="primary" disabled={busy} onClick={()=>run(diagnose)}><Play size={15}/>Run reference client</button></div>
               </div>
             </section>
           </div>
@@ -193,7 +205,7 @@ function App(){
             <div className="panel-body">
               {focus?<><h3>{names[focus.action]}</h3><p>Machine v{focus.state_version} · Policy v{focus.policy_version}{focus.status==='AWAITING_APPROVAL'&&` · ${remaining}s remaining`}</p>
                 {focus.preview&&<div className="preview"><div className="subheading"><h3>Simulated preview</h3><b>{label(focus.preview.modeled_outcome)}</b></div><Chart points={focus.preview.trajectory} compact/><p>{focus.preview.assumptions} A state change invalidates approval. Recovery requires fresh telemetry, a cleared alarm, and measurements inside the recovery range.</p></div>}
-                {focus.status==='AWAITING_APPROVAL'&&<div className="buttons"><button className="primary" disabled={busy||!remaining||stale} onClick={()=>run(()=>api('/actions/'+focus.id+'/approve',{}))}>Approve {focus.action==='COOL_DOWN'?'cooling':'command'}</button><button disabled={busy} onClick={()=>run(()=>api('/actions/'+focus.id+'/reject',{}))}>Reject</button>{stale&&<span>Machine state changed. Run the reference client for a fresh proposal.</span>}</div>}
+                {focus.status==='AWAITING_APPROVAL'&&<div className="buttons"><button className="primary" disabled={busy||!remaining||stale} onClick={()=>run(()=>api('/actions/'+focus.id+'/approve',{}))}>Approve {focus.action==='COOL_DOWN'?'cooling':'command'}</button><button disabled={busy} onClick={()=>run(()=>api('/actions/'+focus.id+'/reject',{}))}>Reject</button>{!remaining&&<span>Approval window elapsed. Request a fresh proposal.</span>}{stale&&<span>Machine state changed. Run the reference client for a fresh proposal.</span>}</div>}
                 {focus.status==='APPROVED'&&<button className="primary" disabled={busy} onClick={()=>run(()=>api('/actions/'+focus.id+'/execute',{}))}><Play size={15}/>Execute {focus.action==='COOL_DOWN'?'cooling':'command'}</button>}
                 {focus.status==='VERIFYING'&&<div className="verification"><Timer size={17}/>Awaiting independent telemetry. Advance the simulator to complete cooling.</div>}
                 {staleDecision&&<div className="verification" role="status">
@@ -230,7 +242,7 @@ function App(){
               <button disabled={busy} onClick={()=>run(()=>api('/simulator/fault',{fault}))}><Flame size={15}/>{fault==='overheat'?'Inject overheating':'Inject fault'}</button></div>
               <div className="buttons"><button disabled={busy} onClick={()=>run(()=>api('/simulator/tick',{count:1}))}><Play size={15}/>Advance 1 tick</button><button disabled={busy} onClick={()=>run(()=>api('/simulator/tick',{count:3}))}>Advance 3 ticks</button></div>
               <div className="buttons"><button className="warning-button" disabled={busy||m.temperature<=90} onClick={()=>run(()=>submit('RESET'))}><ShieldAlert size={15}/>Trigger unsafe reset</button><button disabled={busy||!m.running} onClick={()=>run(async()=>{const op=await submit('EMERGENCY_STOP');if(op?.status==='APPROVED')await api('/actions/'+op.id+'/execute',{})})}><Square size={13}/>Emergency stop</button></div>
-              <button disabled={busy||m.temperature<=90} onClick={()=>run(()=>api('/client/firewall-check',{}))}>Test reset via MCP</button><div className="buttons control-footer"><button disabled={busy} onClick={()=>run(async()=>{await api('/session/reset',{});setCapability('');setComparison(undefined)})}><RotateCcw size={14}/>Reset session</button>
+              <button disabled={busy||m.temperature<=90} onClick={()=>run(()=>api('/client/firewall-check',{}))}>Test reset via MCP</button><div className="buttons control-footer"><button disabled={busy} onClick={()=>run(async()=>{await api('/session/reset',{});setCapability('');setComparison(undefined);setEvidence(undefined)})}><RotateCcw size={14}/>Reset session</button>
               {blocked?.decision.policy_id==='TEMP_RESET_001'&&<button disabled={busy} onClick={openComparison}><GitFork size={16}/>Compare outcomes</button>}</div>
               <details className="credentials"><summary>MCP connection</summary><button disabled={busy} onClick={()=>run(async()=>setCapability((await api<{token:string}>('/mcp/capability',{})).token))}>Generate MCP capability</button>{capability&&<><label htmlFor="capability">Session bearer token</label><input id="capability" readOnly value={capability}/></>}</details>
             </div>
@@ -252,7 +264,7 @@ function App(){
         <section className="panel timeline">
           <PanelTitle icon={<History size={18}/>} title="Incident trace" aside={trace&&<Tag tone={trace.integrity&&trace.replay_matches?'mint':'red'}>{trace.integrity&&trace.replay_matches?'Integrity verified':'Integrity check failed'}</Tag>}/>
           <div className="panel-body"><p>{trace?.events.length??0} recorded events · {trace?.replay_matches?'Replay matches persisted state':'Replay unavailable'}</p>
-          <button disabled={busy} onClick={()=>run(async()=>{const replay=await api<{replay_matches:boolean}>('/incident/replay');setMessage(replay.replay_matches?'Replay reproduced the stored machine and workflow.':'Replay mismatch detected.')})}><ArrowDownToLine size={16}/>Verify replay</button>
+          <button disabled={busy} onClick={()=>run(async()=>{const replay=await api<{replay_matches:boolean}>('/incident/replay');setMessage(replay.replay_matches?'Recorded event reconstruction matches stored state.':'Replay mismatch detected.')})}><ArrowDownToLine size={16}/>Verify replay</button>
           <ol>{[...trace?.events??[]].reverse().map(e=><li key={e.sequence}><details><summary><span>{String(e.sequence).padStart(2,'0')}</span><strong>{label(e.event_type)}</strong><span>{e.actor} · v{e.state_version}</span></summary><pre>{JSON.stringify({timestamp:e.timestamp,hash:e.event_hash,...e.payload},null,2)}</pre></details></li>)}</ol></div>
         </section>
       </div>}

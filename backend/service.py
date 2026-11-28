@@ -106,10 +106,16 @@ class Service:
             db.execute("""CREATE TABLE IF NOT EXISTS events(
                 incident TEXT, sequence INTEGER, body TEXT, hash TEXT,
                 PRIMARY KEY(incident,sequence), FOREIGN KEY(incident) REFERENCES incidents(id))""")
-            if "event_head" not in {row["name"] for row in db.execute("PRAGMA table_info(incidents)")}:
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(incidents)")}
+            if "event_head" not in columns:
                 db.execute("ALTER TABLE incidents ADD COLUMN event_head TEXT")
                 db.execute("""UPDATE incidents SET event_head=(
                     SELECT hash FROM events WHERE incident=incidents.id ORDER BY sequence DESC LIMIT 1)""")
+
+            if "created_at" not in columns:
+                db.execute("ALTER TABLE incidents ADD COLUMN created_at REAL")
+                db.execute("UPDATE incidents SET created_at=?", (time.time(),))
+            db.execute("CREATE INDEX IF NOT EXISTS incidents_created_at ON incidents(created_at)")
 
     @contextmanager
     def transaction(self, write: bool = True):
@@ -131,7 +137,8 @@ class Service:
             raise DomainError(401, "A valid session credential is required")
         column = "operator" if role in {"operator", "delegate"} else "agent"
         with self.transaction(write) as db:
-            row = db.execute(f"SELECT * FROM incidents WHERE {column}=?", (digest(token),)).fetchone()
+            row = db.execute(f"SELECT * FROM incidents WHERE {column}=? AND created_at>=?",
+                             (digest(token), time.time() - 7 * 86400)).fetchone()
             if row is None:
                 raise DomainError(401, "Session credential was not recognized")
             inc = Incident(db, row)
@@ -139,12 +146,24 @@ class Service:
             if write:
                 inc.persist()
 
-    def create(self) -> tuple[str, str]:
+    def create(self, replace_operator: str = "") -> tuple[str, str]:
         session = uuid4().hex
         operator, agent = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         with self.transaction() as db:
-            db.execute("INSERT INTO incidents VALUES(?,?,?,?,?,?,NULL)",
-                       (session, digest(operator), digest(agent), canonical(asdict(Machine())), "{}", "null"))
+            now = time.time()
+            cutoff = now - 7 * 86400
+            db.execute("DELETE FROM events WHERE incident IN (SELECT id FROM incidents WHERE created_at < ?)", (cutoff,))
+            db.execute("DELETE FROM incidents WHERE created_at < ?", (cutoff,))
+            if db.execute("SELECT COUNT(*) FROM incidents WHERE created_at > ?", (now - 60,)).fetchone()[0] >= 60:
+                raise DomainError(429, "The simulator is receiving too many new sessions. Try again in one minute.")
+            if db.execute("SELECT COUNT(*) FROM incidents").fetchone()[0] >= 1000:
+                raise DomainError(429, "The simulator is at session capacity.")
+            if len(replace_operator) == 43:
+                db.execute("UPDATE incidents SET operator=NULL, agent=NULL WHERE operator=?",
+                           (digest(replace_operator),))
+            db.execute("""INSERT INTO incidents (id,operator,agent,state,actions,diagnosis,created_at)
+                          VALUES(?,?,?,?,?,?,?)""",
+                       (session, digest(operator), digest(agent), canonical(asdict(Machine())), "{}", "null", now))
             inc = Incident(db, db.execute("SELECT * FROM incidents WHERE id=?", (session,)).fetchone())
             inc.observation(inc.state, "SESSION_STARTED", "simulator")
         return operator, agent
@@ -157,17 +176,27 @@ class Service:
 
     def current(self, token: str, role: str = "operator", observe: bool = False) -> dict:
         with self.incident(token, role, write=observe) as inc:
-            with connected(inc.state) as bridge:
-                machine = bridge.read()
+            try:
+                with connected(inc.state) as bridge:
+                    machine = bridge.read()
+            except (OSError, ValueError) as exc:
+                raise DomainError(503, "Machine telemetry is unavailable", "TELEMETRY_UNAVAILABLE") from exc
             if observe:
                 inc.observation(machine, "SENSOR_OBSERVED", role)
             return dict(incident_id=inc.id, machine=asdict(machine), actions=sorted(inc.actions.values(), key=lambda op: op["created_at"]),
                         diagnosis=inc.diagnosis, now=time.time())
 
+    @staticmethod
+    def policy_decision(machine: Machine, action: Action) -> dict:
+        decision = evaluate(machine, action)
+        if action not in {cap.command for cap in PROFILE.capabilities}:
+            decision.update(decision="BLOCKED", policy_id="CAPABILITY_001", reason="Capability unavailable")
+        return decision
+
     def validate(self, token: str, action: Action, role: str = "operator") -> dict:
         with self.incident(token, role, write=False) as inc:
             with connected(inc.state) as bridge:
-                decision = evaluate(bridge.read(), action)
+                decision = self.policy_decision(bridge.read(), action)
             if action == "EMERGENCY_STOP" and role != "operator":
                 decision.update(decision="BLOCKED", reason="Emergency stop requires the operator interface")
             return decision
@@ -185,9 +214,7 @@ class Service:
             with connected(inc.state) as bridge:
                 m = bridge.read()
             inc.observation(m, "SENSOR_OBSERVED", "modbus")
-            verdict = evaluate(m, action)
-            if action not in {cap.command for cap in PROFILE.capabilities}:
-                verdict.update(decision="BLOCKED", policy_id="CAPABILITY_001", reason="Capability unavailable")
+            verdict = self.policy_decision(m, action)
             if expected_version is not None and m.version != expected_version:
                 verdict.update(decision="BLOCKED", policy_id="STATE_VERSION_001",
                                reason="Machine changed after diagnosis")
@@ -263,9 +290,7 @@ class Service:
                              approved_version=op["state_version"], observed_version=current.version,
                              approved_policy_version=op["policy_version"], observed_policy_version=POLICY_VERSION)
                     return op
-                decision = evaluate(current, action)
-                if action not in {cap.command for cap in PROFILE.capabilities}:
-                    decision.update(decision="BLOCKED", policy_id="CAPABILITY_001", reason="Capability unavailable")
+                decision = self.policy_decision(current, action)
                 if decision["decision"] == "BLOCKED":
                     inc.step(op, "BLOCKED", "safety", decision=decision, basis=asdict(current))
                     return op
@@ -347,10 +372,10 @@ class Service:
                             self.check_recovery(inc, op)
             return asdict(inc.state)
 
-    def record_diagnosis(self, token: str, diagnosis: dict) -> None:
-        with self.incident(token) as inc:
+    def record_diagnosis(self, token: str, diagnosis: dict, role: str = "operator") -> None:
+        with self.incident(token, role) as inc:
             inc.diagnosis = diagnosis
-            inc.event("DIAGNOSIS_RECORDED", "agent", {"diagnosis": diagnosis})
+            inc.event("DIAGNOSIS_RECORDED", role, {"diagnosis": diagnosis})
 
     def trace(self, token: str, role: str = "operator") -> dict:
         with self.incident(token, role, write=False) as inc:

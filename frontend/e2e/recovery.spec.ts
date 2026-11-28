@@ -15,6 +15,9 @@ test('blocked reset, approved cooling, verified recovery, and forensic compariso
   expect((await (await page.request.get('/api/machine')).json()).machine.temperature).toBe(96);
   await page.getByRole('button',{name:'Test reset via MCP'}).click();
   await expect.poll(async()=> (await (await page.request.get('/api/machine')).json()).actions.filter((a:{status:string})=>a.status==='BLOCKED').length).toBe(2);
+  const blockedRequests = page.getByRole('list',{name:'Recently blocked requests'});
+  await expect(blockedRequests.getByText(/Operator HTTP/)).toBeVisible();
+  await expect(blockedRequests.getByText(/Built-in MCP delegate/)).toBeVisible();
   const blockedState = await (await page.request.get('/api/machine')).json();
   expect(blockedState.machine.operation_sequence).toBe(0);
   expect(blockedState.actions.map((a:{decision:{policy_id:string}})=>a.decision.policy_id)).toEqual(['TEMP_RESET_001','TEMP_RESET_001']);
@@ -76,6 +79,7 @@ test('unknown outcome exposes recorded evidence without retrying the command', a
   await page.getByRole('button',{name:'Inspect outcome evidence'}).click();
   await expect(page.getByText('Write acknowledgement missing',{exact:true})).toBeVisible();
   await expect(page.getByText('Unavailable for this operation',{exact:true})).toBeVisible();
+  await expect(page.getByText('Simulator continuation',{exact:true})).toBeVisible();
   await expect(page.getByText('Operation outcome unknown.',{exact:true})).toBeVisible();
   if(process.env.GHOSTBUS_CAPTURE)await page.screenshot({path:'../docs/screenshots/outcome-evidence.png',fullPage:true});
 });

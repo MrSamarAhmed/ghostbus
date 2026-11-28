@@ -1,6 +1,6 @@
 # Kiro handoff
 
-The repository contains six specs with requirements, design and tasks, five steering files, four PostFileSave hooks, and a workspace MCP configuration. Formats were checked against the published Kiro documentation. The reconciliation workflow has a documented Kiro CLI design session and verified implementation. [Specs](https://kiro.dev/docs/specs/) · [Hooks](https://kiro.dev/docs/hooks/) · [MCP](https://kiro.dev/docs/mcp/configuration/)
+The repository contains twelve specs with requirements, design and tasks, seven steering files, five PostFileSave hooks, and a workspace MCP configuration. Formats were checked against the published Kiro documentation. The reconciliation workflow has a documented Kiro CLI design session and verified implementation. [Specs](https://kiro.dev/docs/specs/) · [Hooks](https://kiro.dev/docs/hooks/) · [MCP](https://kiro.dev/docs/mcp/configuration/)
 
 1. Open the repository in Kiro IDE or CLI. Review the product and safety steering.
 2. Use the safety-engine or recovery-workflow spec to drive a substantive implementation, for example a read-only reconciliation report for OUTCOME_UNKNOWN. Add acceptance criteria and record the tests caught or changed by that work.

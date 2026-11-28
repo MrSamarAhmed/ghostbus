@@ -94,3 +94,15 @@ def test_detect_truncated_observation_suffix(session):
     with service.transaction() as db:
         db.execute("DELETE FROM events WHERE sequence=2")
     assert not service.trace(token)["integrity"]
+
+
+def test_modified_approved_preview_fails_closed(session):
+    service, token, _ = session
+    before = heat(service, token)
+    operation = cooling(service, token)
+    service.decide(token, operation["id"], True)
+    with service.incident(token) as incident:
+        incident.operation(operation["id"])["preview"]["modeled_outcome"] = "FAULTED"
+    assert service.execute(token, operation["id"])["status"] == "STALE"
+    assert service.current(token)["machine"]["operation_sequence"] == before["operation_sequence"]
+    assert not any(event["event_type"] == "MODBUS_WRITE_ACK" for event in service.trace(token)["events"])

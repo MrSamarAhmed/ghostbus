@@ -184,3 +184,26 @@ def test_unknown_outcome_evidence_is_read_only_and_incident_scoped(tmp_path, mon
         foreign_operator, _ = app.state.service.create()
         operator.cookies.set("ghostbus_operator", foreign_operator)
         assert operator.get(f"/api/{route}/evidence").status_code == 404
+
+
+def test_reset_recovers_from_stale_cookie_and_revokes_both_credentials(tmp_path):
+    app = create_app(str(tmp_path / "restart.sqlite"))
+    with TestClient(app) as client:
+        stale_cookie = "ghostbus_operator=" + "x" * 43
+        old = client.post("/api/session/reset", headers={**UI, "cookie": stale_cookie}).raise_for_status().json()
+        old_token = client.cookies["ghostbus_operator"]
+        bearer = client.post("/api/mcp/capability", headers=UI).raise_for_status().json()["token"]
+        new = client.post("/api/session/reset", headers=UI).raise_for_status().json()
+        assert old["incident_id"] != new["incident_id"]
+        assert client.get("/api/machine", headers={"cookie": f"ghostbus_operator={old_token}"}).status_code == 401
+        assert client.post("/mcp", headers={"Authorization": f"Bearer {bearer}"}).status_code == 401
+
+
+def test_capability_inspection_is_read_only_and_requests_are_bounded(tmp_path):
+    with TestClient(create_app(str(tmp_path / "bounds.sqlite"))) as client:
+        body = (chunk for chunk in (b"x" * 32768, b"x" * 32768, b"x"))
+        assert client.post("/api/session", headers=UI, content=body).status_code == 413
+        client.post("/api/session", headers=UI).raise_for_status()
+        before = client.get("/api/incident").raise_for_status().json()
+        client.get("/api/capabilities").raise_for_status()
+        assert client.get("/api/incident").raise_for_status().json() == before
