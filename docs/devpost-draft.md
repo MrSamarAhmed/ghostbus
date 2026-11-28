@@ -18,7 +18,7 @@ Open the app and start a fresh session. Inject overheating and advance three tic
 
 ## How Kiro was used
 
-Kiro CLI read the recovery-workflow spec and drafted a read-only evidence view for commands with an unknown outcome. Its draft informed the audit query, operator UI, and tests for timeout and incident isolation. During integration we corrected how the view distinguishes confirmed readback from simulator state after a missing acknowledgement. The final implementation passed 26 Python tests and three browser tests. In a separate Kiro CLI session, the GhostBus MCP tool returned 72 °C and NORMAL from the running simulator. [Kiro development record](kiro-handoff.md) · [Saved MCP result excerpt](kiro-evidence.md)
+Kiro CLI read the recovery-workflow spec and drafted a read-only evidence view for commands with an unknown outcome. Its draft informed the audit query, operator UI, and tests for timeout and incident isolation. During integration we corrected how the view distinguishes confirmed readback from simulator state after a missing acknowledgement. The submission build passed 29 Python tests, three browser tests, and the production build. In a separate Kiro CLI session, the GhostBus MCP tool returned 72 °C and NORMAL from the running simulator. Kiro also triggered two file-save hooks automatically. They passed one protocol test and four simulator property tests. [Kiro development record](kiro-handoff.md) · [Saved MCP and hook evidence](kiro-evidence.md)
 
 ## Items to complete before submission
 

@@ -13,31 +13,31 @@
 | MCP and operator | The SDK client exchanges typed tool calls through Streamable HTTP. The demonstration operator uses those tools. Optional provider output is constrained and a blocked recommendation is revised. | SDK integration, container HTTP smoke, fixture provider tests |
 | Console | The desktop flow completes from a fresh session. At 390 px, keyboard navigation reaches TimeMachine and there is no horizontal document overflow. | Playwright and screenshots |
 | Reproducible startup | The npm build and Compose image build succeed. A container serves the application and health endpoint from loopback. | Production build and local container smoke |
-| Kiro handoff | Six specs, steering, hooks, and MCP config are present in the repository. | Format review against the official documentation |
+| Kiro handoff | Twelve specs, seven steering files, five hooks, and an MCP configuration are tracked. An MCP read and two Kiro file-save hooks were verified. | [Kiro execution evidence](kiro-evidence.md) |
 
-## Test results
+## Current test results
 
 | Category | Passed | Notes |
 | --- | ---: | --- |
-| Python unit | 4 | Simulator, codec, policy, verifier and canonical hashes |
+| Python unit | 5 | Simulator, codec, policy, verifier and canonical hashes |
 | Python property-based | 4 | Threshold sweep, generated sequences and guarded execution |
-| Python adversarial | 10 | Forged approval, concurrent requests, telemetry failure, unauthorized write, audit change and truncation |
-| Python integration | 6 | Independent Modbus client, SDK MCP client, recovery, persistence, session separation and provider behavior |
-| Playwright | 2 | Full desktop recovery and mobile keyboard navigation |
+| Python adversarial | 11 | Forged approval, concurrent requests, telemetry failure, unauthorized write, audit change and truncation |
+| Python integration | 9 | Independent Modbus client, SDK MCP client, recovery, persistence, session separation and provider behavior |
+| Playwright | 3 | Full desktop recovery, unknown outcome evidence and mobile keyboard navigation |
 
 The verification script ran the Python suite, production TypeScript/Vite build, and Chromium browser suite. The container smoke sent SDK MCP calls over actual HTTP and exercised proposal, denied execution before approval, guarded execution, verification, replay and comparison. Frontend npm audit and pip-audit against the pinned Python runtime returned zero known findings at the time of verification. Earlier checks identified vulnerable development dependencies and a runtime MCP version, which were upgraded and rechecked.
 
 ## Scope of verification
 
-The live provider path was covered with a test fixture and the unconfigured path was verified without credentials. A real external provider was not called. Starlette emitted a deprecation warning about its HTTPX test helper. No hosted deployment, remote CI run, Kiro session, video recording, or Devpost submission was performed.
+The live provider path was covered with a test fixture and the unconfigured path was verified without credentials. A real external provider was not called. Starlette emitted a deprecation warning about its HTTPX test helper. This report covers local checks. Kiro sessions and GitHub CI results are documented separately. Public hosting and Devpost submission are pending. [Kiro evidence](kiro-evidence.md)
 
 The application targets one demonstration replica and anonymous, capability-based simulated operator identity. Internal audit hashes detect changes within the described trust model. Malformed requests, expired or stale approvals, blocked writes, and verification failure have tests. This is an illustrative simulator with a limited protocol profile. [Threat model](threat-model.md) · [Safety model](safety-model.md)
 
-## Gateway revision verification
+## Earlier gateway verification
 
 The revised suite passed 5 unit tests, 4 property tests, 10 adversarial tests, 6 integration tests, and 2 Playwright tests. The desktop browser case submitted the same hot RESET through HTTP and MCP, checked both policy IDs and zero machine operations, then authorized cooling and verified recovery. A separate HTTP MCP client discovered the three capabilities from the running Compose image and received TEMP_RESET_001. An initial browser assertion matched two presentations of the policy ID. Scoping it to the exact evidence field resolved the failure. Screenshots were recaptured from the revised console.
 
-The interactive adversarial demonstration covers the unsafe reset. Additional malformed, duplicate, stale, unauthorized and concurrent cases are exercised in automated tests. The protocol inspector covers successful command acknowledgements and verification readback. Kiro execution and external deployment are outstanding.
+The interactive adversarial demonstration covers the unsafe reset. Additional malformed, duplicate, stale, unauthorized and concurrent cases are exercised in automated tests. The protocol inspector covers successful command acknowledgements and verification readback. This gateway revision preceded the Kiro execution documented above.
 
 ## Kiroween demo rehearsal
 
