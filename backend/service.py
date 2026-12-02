@@ -183,8 +183,8 @@ class Service:
                 raise DomainError(503, "Machine telemetry is unavailable", "TELEMETRY_UNAVAILABLE") from exc
             if observe:
                 inc.observation(machine, "SENSOR_OBSERVED", role)
-            return dict(incident_id=inc.id, machine=asdict(machine), actions=sorted(inc.actions.values(), key=lambda op: op["created_at"]),
-                        diagnosis=inc.diagnosis, now=time.time())
+            return dict(incident_id=inc.id, machine=asdict(machine), reset_policy=self.policy_decision(machine, "RESET"),
+                        actions=sorted(inc.actions.values(), key=lambda op: op["created_at"]), diagnosis=inc.diagnosis, now=time.time())
 
     @staticmethod
     def policy_decision(machine: Machine, action: Action) -> dict:

@@ -57,6 +57,7 @@ class PreviewResult(TypedDict):
 class Snapshot(TypedDict):
     incident_id: str
     machine: Machine
+    reset_policy: Decision
     actions: list[Operation]
     diagnosis: dict[str, Any] | None
     now: float

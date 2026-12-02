@@ -30,6 +30,8 @@ npm --prefix frontend run build
 
 ## Demonstrate the interlock
 
+Select **Start guided demo** for an in-console walkthrough. [Hosted GhostBus console](https://ghostbus-2cyj.onrender.com/) · [Demo video](https://youtu.be/VdCekOy1Ems)
+
 1. Select **Inject overheating** and **Advance 3 ticks**. The simulated pump reaches 96 °C.
 2. Select **Trigger unsafe reset** and **Test reset via MCP**. Both requests hit `TEMP_RESET_001` and the acknowledged write counter stays at zero.
 3. Select **Run reference client** and **Approve cooling**. Advance one tick before selecting **Execute cooling**. GhostBus refuses the stale approval and shows both machine-state versions.

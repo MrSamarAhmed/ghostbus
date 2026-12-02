@@ -16,6 +16,8 @@ TimeMachine reconstructs the incident from recorded events and compares observed
 
 ## Judge test instructions
 
+Select **Start guided demo** to follow the checkpoints from the console.
+
 1. **See both resets blocked.** In a fresh session, select **Inject overheating** and **Advance 3 ticks**. Select **Trigger unsafe reset** and **Test reset via MCP**. Confirm both requests cite `TEMP_RESET_001`, with zero applied operations and zero Modbus write acknowledgements.
 2. **See an old approval refused.** Select **Run reference client** and **Approve cooling**. Advance one tick, then select **Execute cooling**. Look for `STATE_VERSION_001` and the two state versions.
 3. **Verify the recovery.** Run the reference client again, approve, execute, and advance three ticks and then one more tick. In **Protocol inspector**, find the write acknowledgement and independent readback for the same operation ID. Select **Compare outcomes** to see the recorded recovery and modeled motor fault.
@@ -26,8 +28,9 @@ Kiro CLI read recovery requirements `FLOW-04` and `FLOW-05` and drafted the audi
 
 Kiro's saved sessions show that it loaded the repository steering for architecture, safety, and testing during both the MCP read and the file-save verification. The submission build passed 29 Python tests, three browser tests, and the production build. [Steering](../.kiro/steering) · [Verification report](verification-report.md)
 
-## Items to complete before submission
+## Submission links
 
-- Add the deployed application URL and public YouTube URL. The [public GitHub repository](https://github.com/MrSamarAhmed/ghostbus) is ready.
-- Record the demo with the final build. [Demo script](demo-script.md)
+- Source code. [Public GitHub repository](https://github.com/MrSamarAhmed/ghostbus)
+- Demo video. [Public YouTube demo · 2 minutes 43 seconds](https://youtu.be/VdCekOy1Ems)
+- Functional app. [GhostBus on Render](https://ghostbus-2cyj.onrender.com/)
 - Prior-work disclosure. ORBIT Machine Guardian is a separate earlier project. GhostBus incorporates no ORBIT code. [Differentiation](differentiation.md) · [Official rules](https://kiroween.devpost.com/rules)

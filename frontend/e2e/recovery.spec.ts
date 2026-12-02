@@ -1,23 +1,38 @@
 import { expect, test } from '@playwright/test';
 
-test('blocked reset, approved cooling, verified recovery, and forensic comparison', async ({page})=>{
+test('guided demo follows blocked resets, stale approval, and verified recovery', async ({page})=>{
   await page.setViewportSize({width:1440,height:1080});
   await page.goto('/');
   await expect(page.getByRole('heading',{name:'Machine telemetry'})).toBeVisible();
   await expect(page.getByText('72.0')).toBeVisible();
   if(process.env.GHOSTBUS_CAPTURE)await page.screenshot({path:'../docs/screenshots/console.png',fullPage:true});
+  const projectLinks = page.getByRole('navigation',{name:'Project links'});
+  await expect(projectLinks.getByRole('link',{name:'Source code'})).toHaveAttribute('href','https://github.com/MrSamarAhmed/ghostbus');
+  await expect(projectLinks.getByRole('link',{name:'Watch demo'})).toHaveAttribute('href','https://youtu.be/VdCekOy1Ems');
+  await expect(projectLinks.getByRole('link',{name:'Kiro evidence'})).toHaveAttribute('href','https://github.com/MrSamarAhmed/ghostbus/blob/main/docs/kiro-evidence.md');
+  await page.getByRole('button',{name:'Start guided demo'}).click();
+  const guide = page.getByRole('region',{name:'Guided demo'});
+  const step = guide.locator('[aria-current="step"]');
+  await expect(step).toHaveText('Block both resets');
+  await guide.getByRole('link',{name:'Simulator controls'}).click();
+  await expect(page).toHaveURL(/#simulator-controls$/);
+  const interlock = page.getByRole('region',{name:'Safety interlock'});
   await page.getByRole('button',{name:'Inject overheating'}).click();
   await page.getByRole('button',{name:'Advance 3 ticks'}).click();
   await expect(page.getByText('96.0')).toBeVisible();
+  await expect(interlock.getByText('Reset blocked',{exact:true})).toBeVisible();
+  await expect(interlock.getByText('TEMP_RESET_001',{exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Trigger unsafe reset'}).click();
-  await expect(page.getByRole('heading',{name:'Reset pump rejected'})).toBeVisible();
-  await expect(page.getByText('TEMP_RESET_001',{exact:true})).toBeVisible();
+  await expect(step).toHaveText('Block both resets');
   expect((await (await page.request.get('/api/machine')).json()).machine.temperature).toBe(96);
   await page.getByRole('button',{name:'Test reset via MCP'}).click();
   await expect.poll(async()=> (await (await page.request.get('/api/machine')).json()).actions.filter((a:{status:string})=>a.status==='BLOCKED').length).toBe(2);
-  const blockedRequests = page.getByRole('list',{name:'Recently blocked requests'});
+  const blockedRequests = interlock.getByRole('list',{name:'Earlier blocked requests'});
   await expect(blockedRequests.getByText(/Operator HTTP/)).toBeVisible();
   await expect(blockedRequests.getByText(/Built-in MCP delegate/)).toBeVisible();
+  await expect(step).toHaveText('See stale approval refused');
+  const latestRequest = page.locator('.latest-request');
+  await expect(latestRequest).toHaveText('Latest request Reset pump · Blocked before write · Built-in MCP delegate · TEMP_RESET_001');
   const blockedState = await (await page.request.get('/api/machine')).json();
   expect(blockedState.machine.operation_sequence).toBe(0);
   expect(blockedState.actions.map((a:{decision:{policy_id:string}})=>a.decision.policy_id)).toEqual(['TEMP_RESET_001','TEMP_RESET_001']);
@@ -29,6 +44,8 @@ test('blocked reset, approved cooling, verified recovery, and forensic compariso
   await page.getByRole('button',{name:'Advance 1 tick',exact:true}).click();
   await page.getByRole('button',{name:'Execute cooling'}).click();
   await expect(page.getByText('Execution refused · STATE_VERSION_001')).toBeVisible();
+  await expect(step).toHaveText('Verify approved recovery');
+  await expect(latestRequest).toContainText('Stale approval');
   const staleState = await (await page.request.get('/api/machine')).json();
   expect(staleState.machine.operation_sequence).toBe(0);
   expect(staleState.actions.at(-1).status).toBe('STALE');
@@ -37,10 +54,16 @@ test('blocked reset, approved cooling, verified recovery, and forensic compariso
   await page.getByRole('button',{name:'Approve cooling'}).click();
   await page.getByRole('button',{name:'Execute cooling'}).click();
   await expect(page.getByText('Awaiting independent telemetry.',{exact:false})).toBeVisible();
+  await expect(guide.getByRole('status')).toContainText('Cooling is active');
   await page.getByRole('button',{name:'Advance 3 ticks'}).click();
   await page.getByRole('button',{name:'Advance 1 tick',exact:true}).click();
   await expect(page.getByText('Recovery independently verified.')).toBeVisible();
-  await page.getByText('Protocol inspector',{exact:true}).click();
+  await expect(interlock.getByText('Reset blocked',{exact:true})).toHaveCount(0);
+  await expect(interlock.getByText('Approval required',{exact:true})).toBeVisible();
+  await expect(blockedRequests.getByRole('listitem')).toHaveCount(2);
+  await expect(latestRequest).toHaveText('Latest request Cool down · Outcome verified · Built-in MCP delegate · VERIFICATION_001');
+  await expect(guide.getByRole('status')).toContainText('Demo complete');
+  await guide.getByRole('button',{name:'Show protocol evidence'}).click();
   const protocol = page.getByRole('region',{name:'Latest Modbus operation'});
   const verifiedState = await (await page.request.get('/api/machine')).json();
   await expect(protocol.getByText(verifiedState.actions.at(-1).id,{exact:true})).toBeVisible();
@@ -59,6 +82,10 @@ test('blocked reset, approved cooling, verified recovery, and forensic compariso
   expect(current.machine.status).toBe('RECOVERED');
   expect(current.machine.operation_sequence).toBe(1);
   expect(current.actions.at(-1).status).toBe('VERIFIED');
+  await page.getByRole('button',{name:'Gateway overview'}).click();
+  await page.getByRole('button',{name:'Reset session'}).click();
+  await expect(step).toHaveText('Block both resets');
+  await expect(blockedRequests).toHaveCount(0);
 });
 
 test('mobile view has no horizontal document overflow and supports keyboard navigation', async ({page})=>{
@@ -72,6 +99,9 @@ test('mobile view has no horizontal document overflow and supports keyboard navi
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading',{name:'Incident trace'})).toBeVisible();
+  await page.getByRole('button',{name:'Start guided demo'}).click();
+  await expect(page.getByRole('region',{name:'Guided demo'})).toBeVisible();
+  await expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   if(process.env.GHOSTBUS_CAPTURE)await page.screenshot({path:'../docs/screenshots/mobile.png',fullPage:true});
 });
 
@@ -91,5 +121,6 @@ test('unknown outcome exposes recorded evidence without retrying the command', a
   await expect(page.getByText('Simulator continuation',{exact:true})).toBeVisible();
   await expect(page.getByText('Cooling unconfirmed',{exact:true})).toBeVisible();
   await expect(page.getByText('Operation outcome unknown.',{exact:true})).toBeVisible();
+  await expect(page.locator('.latest-request')).toHaveText('Latest request Cool down · Outcome unknown · Built-in MCP delegate');
   if(process.env.GHOSTBUS_CAPTURE)await page.screenshot({path:'../docs/screenshots/outcome-evidence.png',fullPage:true});
 });

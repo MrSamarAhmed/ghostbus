@@ -1,13 +1,13 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Activity, ArrowDownToLine, AudioLines, Bot, CheckCircle2, CircleGauge, Cpu, Flame, GitFork, History, Play, RotateCcw, ShieldAlert, ShieldCheck, Square, Timer } from 'lucide-react';
 import './style.css';
 
 type Machine = {temperature:number; pressure:number; vibration:number; speed:number; running:boolean; cooling:boolean; alarm:number; version:number; operation_sequence:number; tick:number; age:number; fault:string; status:string};
 type Policy = {policy_id:string; observed_temperature:number; threshold:number; reason:string; decision:string};
-type Operation = {requester?:string;correlation_id?:string;id:string; action:string; status:string; state_version:number; policy_version:string; expires_at:number|null; decision:Policy; preview:null|{trajectory:Machine[]; modeled_outcome:string; assumptions:string}};
+type Operation = {requester?:string;id:string; action:string; status:string; state_version:number; policy_version:string; expires_at:number|null; decision:Policy; preview:null|{trajectory:Machine[]; modeled_outcome:string; assumptions:string}};
 type Diagnosis = {mode:string; suspected_fault:string; evidence:string[]; uncertainty:string; expected_outcome:string; proposed_action:string|null; workflow_action:string|null};
-type Snapshot = {incident_id:string; machine:Machine; actions:Operation[]; diagnosis:Diagnosis|null; now:number};
+type Snapshot = {incident_id:string; machine:Machine; reset_policy:Policy; actions:Operation[]; diagnosis:Diagnosis|null; now:number};
 type EvidenceView = {
   operation_id:string;
   reason:string|null;
@@ -21,7 +21,17 @@ type Outcome = {available:boolean; message?:string};
 
 const names:Record<string,string> = {COOL_DOWN:'Cool down', RESET:'Reset pump', EMERGENCY_STOP:'Emergency stop'};
 const requesterNames:Record<string,string> = {operator:'Operator HTTP', delegate:'Built-in MCP delegate', agent:'External MCP client'};
+const requestStatuses:Record<string,string> = {
+  AWAITING_APPROVAL:'Awaiting operator approval', APPROVED:'Approved', BLOCKED:'Blocked before write',
+  STALE:'Stale approval', VERIFYING:'Awaiting verification', VERIFIED:'Outcome verified',
+  FAILED:'Verification failed', OUTCOME_UNKNOWN:'Outcome unknown', EXPIRED:'Approval expired', REJECTED:'Rejected by operator',
+};
+const projectUrl = 'https://github.com/MrSamarAhmed/ghostbus';
 const label = (name:string) => name.replaceAll('_',' ').toLowerCase();
+const requestName = (operation:Operation) => names[operation.action] ?? operation.action;
+const requesterName = (operation:Operation) => requesterNames[operation.requester??''] ?? 'Unknown requester';
+const eventOperation = (event:Event) => event.payload.operation as Operation | undefined;
+const eventDecision = (event:Event) => event.payload.decision as Policy | undefined;
 const alarmNames = ['Clear','High temperature','Critical temperature','Pump fault'];
 const operationId = () => typeof crypto.randomUUID === 'function' ? crypto.randomUUID() :
   'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
@@ -83,7 +93,7 @@ function Pump({machine:m,uncertain}:{machine:Machine;uncertain:boolean}){
   </figure>;
 }
 
-function ProtocolInspector({events}:{events:Event[]}){
+function ProtocolInspector({events,detailsRef}:{events:Event[];detailsRef:Ref<HTMLDetailsElement>}){
   const exchanges=events.filter(event=>event.event_type==='MODBUS_WRITE_ACK'||event.event_type==='MODBUS_READBACK');
   const latest=exchanges.at(-1);
   const operationId=latest?.payload.operation_id;
@@ -93,7 +103,7 @@ function ProtocolInspector({events}:{events:Event[]}){
   const write=operationEvents.find(event=>event.event_type==='MODBUS_WRITE_ACK');
   const read=operationEvents.filter(event=>event.event_type==='MODBUS_READBACK'&&(!write||event.sequence>write.sequence)).at(-1);
 
-  return <details className="protocol-inspector">
+  return <details className="protocol-inspector" ref={detailsRef}>
     <summary>Protocol inspector</summary>
     {typeof operationId==='string'&&<section aria-label="Latest Modbus operation">
       <p className="protocol-operation"><span>Operation ID</span> <code>{operationId}</code></p>
@@ -118,6 +128,49 @@ function ProtocolInspector({events}:{events:Event[]}){
   </details>;
 }
 
+const demoSteps = [
+  {title:'Block both resets', instruction:'Select Overheating, inject it and advance three ticks. Try the unsafe reset from the console and via MCP. Both requests should be blocked with zero writes.'},
+  {title:'See stale approval refused', instruction:'Run the reference client in Demonstration mode and approve cooling. Advance one tick, then execute. The gateway should refuse the approval because the machine state changed.'},
+  {title:'Verify approved recovery', instruction:'Run the reference client again. Approve and execute the fresh proposal, then advance three ticks and one more. Look for independently verified recovery.'},
+];
+
+function GuidedDemo({events,operations,onShowProtocol}:{events:Event[];operations:Operation[];onShowProtocol:()=>void}){
+  const firstExecution = events.findIndex(event=>event.event_type==='EXECUTING');
+  const beforeExecution = firstExecution<0 ? events : events.slice(0,firstExecution);
+  const resetBlocks = beforeExecution.filter(event=>event.event_type==='BLOCKED' && eventDecision(event)?.policy_id==='TEMP_RESET_001');
+  const httpBlock = resetBlocks.find(event=>eventOperation(event)?.requester==='operator');
+  const mcpBlock = resetBlocks.find(event=>['delegate','agent'].includes(eventOperation(event)?.requester??''));
+  const bothBlocked = httpBlock && mcpBlock;
+  const staleCooling = bothBlocked && beforeExecution.some(event=>
+    event.sequence>Math.max(httpBlock.sequence,mcpBlock.sequence) && event.event_type==='STALE' &&
+    eventOperation(event)?.action==='COOL_DOWN' && event.payload.policy_id==='STATE_VERSION_001' &&
+    typeof event.payload.observed_version==='number' && event.payload.observed_version!==event.payload.approved_version);
+  const execution = firstExecution<0 ? undefined : eventOperation(events[firstExecution]);
+  const recovery = operations.find(operation=>operation.id===execution?.id && operation.action==='COOL_DOWN');
+  const currentStep = !bothBlocked ? 0 : !staleCooling ? 1 : recovery?.status==='VERIFIED' ? 3 : 2;
+  const complete = currentStep===demoSteps.length;
+  const restart = firstExecution>=0 && (!staleCooling || !recovery || ['FAILED','OUTCOME_UNKNOWN'].includes(recovery.status));
+  return <section className="panel demo-guide" id="guided-demo" aria-labelledby="guided-demo-title">
+    <div className="panel-body">
+      <h2 id="guided-demo-title">Guided demo</h2>
+      <ol className="demo-steps">
+        {demoSteps.map((step,index)=><li key={step.title} aria-current={index===currentStep&&!restart ? 'step' : undefined}>
+          {index<currentStep && <><CheckCircle2 size={16} aria-hidden="true"/><span className="sr-only">Complete: </span></>}{step.title}
+        </li>)}
+      </ol>
+      <p role="status">{restart ? 'Select Reset session in Simulator controls to start a fresh walkthrough.' : complete ?
+        'Demo complete. Review the acknowledged cooling write and independent readback.' : recovery?.status==='VERIFYING' ?
+        'Cooling is active. Advance the simulator until recovery is independently verified.' : demoSteps[currentStep].instruction}</p>
+      <div className="buttons demo-jumps">
+        {complete ? <button onClick={onShowProtocol}>Show protocol evidence</button> : <>
+          {!restart&&currentStep>0&&<><a href="#reference-client">Reference client</a><a href="#approval-execution">Approval and execution</a></>}
+          <a href="#simulator-controls">Simulator controls</a>
+        </>}
+      </div>
+    </div>
+  </section>;
+}
+
 function App(){
   const [snap,setSnap]=useState<Snapshot>(); const [trace,setTrace]=useState<Trace>();
   const [comparison,setComparison]=useState<Comparison>(); const [busy,setBusy]=useState(false);
@@ -125,9 +178,15 @@ function App(){
   const [mode,setMode]=useState<'demo'|'live'>('demo'); const [clock,setClock]=useState(Date.now()/1000);
   const [liveProvider,setLiveProvider]=useState(false);
   const [capability,setCapability]=useState(''); const [fault,setFault]=useState('overheat');
+  const [guided,setGuided]=useState(false);
+  const inspectorRef=useRef<HTMLDetailsElement>(null);
+  const refreshVersion=useRef(0);
   const refresh=async ()=>{
-    const [status,history] = await Promise.all([api<Snapshot>('/machine'),api<Trace>('/incident')]);
-    setSnap(status);setTrace(history);setClock(status.now);
+    const version=++refreshVersion.current;
+    try{
+      const [status,history] = await Promise.all([api<Snapshot>('/machine'),api<Trace>('/incident')]);
+      if(version===refreshVersion.current){setSnap(status);setTrace(history);setClock(status.now)}
+    }catch(error){if(version===refreshVersion.current)throw error}
   };
   useEffect(()=>{
     let active=true;
@@ -150,17 +209,33 @@ function App(){
   },[]);
   const run=async (work:()=>Promise<unknown>, refreshAfter=true)=>{
     if(busy)return;
+    refreshVersion.current++;
     setBusy(true);setMessage('');
     try{await work();if(refreshAfter)await refresh()}catch(e){setMessage(e instanceof Error?e.message:'Request failed')}
     finally{setBusy(false)}
   };
   const m=snap?.machine;
   const ops=[...snap?.actions??[]].reverse();
-  const blocks=ops.filter(a=>a.status==='BLOCKED');
-  const blocked=blocks.find(a=>a.decision.policy_id==='TEMP_RESET_001') ?? blocks[0];
+  const events=trace?.events??[];
+  const newestEvents=[...events].reverse();
+  const blocks=newestEvents.flatMap(event=>{
+    const operation=eventOperation(event), decision=eventDecision(event);
+    return event.event_type==='BLOCKED'&&operation&&decision ? [{operation,decision}] : [];
+  });
+  const canCompare=blocks.some(block=>block.decision.policy_id==='TEMP_RESET_001');
+  const latestRequest=ops[0];
+  const latestTransition=latestRequest&&newestEvents.find(event=>event.event_type===latestRequest.status && eventOperation(event)?.id===latestRequest.id);
+  const latestRule=latestTransition ? latestTransition.payload.policy_id ?? eventDecision(latestTransition)?.policy_id : undefined;
+  const resetPolicy=snap?.reset_policy;
+  const resetBlocked=resetPolicy?.decision==='BLOCKED';
+  const guideOpen=guided&&tab==='overview';
+  const showProtocol=()=>{
+    const details=inspectorRef.current;
+    if(details){details.open=true;details.querySelector('summary')?.focus()}
+  };
   const uncertain=ops.some(a=>a.status==='OUTCOME_UNKNOWN');
   const focus=ops.find(a=>a.status!=='BLOCKED');
-  const history=trace?.events.filter(e=>['SESSION_STARTED','MACHINE_TRANSITION'].includes(e.event_type)).map(e=>e.payload.state as Machine)??[];
+  const history=events.filter(e=>['SESSION_STARTED','MACHINE_TRANSITION'].includes(e.event_type)).map(e=>e.payload.state as Machine);
   const submit=async (action:string)=>{
     if(!m)return;
     return api<Operation>('/actions',{action,operation_id:operationId(),state_version:m.version});
@@ -172,8 +247,8 @@ function App(){
   const openComparison=()=>run(async()=>{setComparison(await api<Comparison>('/incident/counterfactual'));setTab('incident')});
   const terminal = focus&&['VERIFIED','FAILED','OUTCOME_UNKNOWN','STALE','EXPIRED','REJECTED'].includes(focus.status);
   const stale = !!focus && ['AWAITING_APPROVAL','APPROVED'].includes(focus.status) && focus.state_version!==m?.version;
-  const staleDecision = focus?.status==='STALE' ? trace?.events.slice().reverse().find(event =>
-    event.event_type==='STALE' && (event.payload.operation as Operation | undefined)?.id===focus.id
+  const staleDecision = focus?.status==='STALE' ? newestEvents.find(event =>
+    event.event_type==='STALE' && eventOperation(event)?.id===focus.id
   )?.payload : undefined;
   const [evidence,setEvidence]=useState<EvidenceView>();
   const outcomeEvidence=evidence?.operation_id===focus?.id ? evidence : undefined;
@@ -194,14 +269,26 @@ function App(){
         <button aria-current={tab==='overview'?'page':undefined} onClick={()=>setTab('overview')}><Activity size={17}/>Gateway overview</button>
         <button aria-current={tab==='incident'?'page':undefined} onClick={()=>setTab('incident')}><History size={17}/>TimeMachine</button>
       </nav>
+      <div className="demo-bar">
+        <button className="primary" disabled={!m} aria-expanded={guideOpen} aria-controls={guideOpen?'guided-demo':undefined}
+          onClick={()=>{setTab('overview');setGuided(!guideOpen)}}>
+          {!guideOpen&&<Play size={16}/>}{guideOpen?'Close guided demo':'Start guided demo'}
+        </button>
+        <nav aria-label="Project links">
+          <a href={projectUrl} target="_blank" rel="noreferrer">Source code</a>
+          <a href="https://youtu.be/VdCekOy1Ems" target="_blank" rel="noreferrer">Watch demo</a>
+          <a href={`${projectUrl}/blob/main/docs/kiro-evidence.md`} target="_blank" rel="noreferrer">Kiro evidence</a>
+        </nav>
+      </div>
       {message&&<div className="notice" role="alert">{message}<button onClick={()=>setMessage('')} aria-label="Dismiss message">×</button></div>}
       {!m&&<section className="panel loading">{message?'Console unavailable.':'Connecting to the pump simulator…'}</section>}
       {m&&tab==='overview'&&<>
+        {guideOpen&&<GuidedDemo events={events} operations={ops} onShowProtocol={showProtocol}/>}
         <section className="panel topology"><PanelTitle icon={<GitFork size={18}/>} title="Gateway topology" aside={<Tag>Modbus TCP</Tag>}/>
           <div className="panel-body"><div className="route">{['MCP / API','Capability manifest','Policy firewall','Authorization','Modbus adapter','Pump P-101'].map(item=><strong key={item}>{item}</strong>)}</div>
           <div className="machine-footer"><span>OBSERVED ACTORS <b>{[...new Set(trace?.events.map(e=>e.actor))].join(', ')}</b></span><span>SIMULATED OPERATIONS <b>{m.operation_sequence}</b></span><span>ACKNOWLEDGED WRITES <b>{trace?.events.filter(e=>e.event_type==='MODBUS_WRITE_ACK').length??0}</b></span></div>
-          {ops[0]&&<p>Latest command <strong>{ops[0].action}</strong> · {label(ops[0].status)} · {String((ops[0].id===focus?.id ? staleDecision?.policy_id : undefined) ?? ops[0].decision.policy_id)} · {ops[0].requester} · {ops[0].correlation_id?.slice(0,12)}</p>}
-          <ProtocolInspector events={trace?.events??[]}/>
+          {latestRequest&&<p className="latest-request">Latest request <strong>{requestName(latestRequest)}</strong> · {requestStatuses[latestRequest.status]??label(latestRequest.status)} · {requesterName(latestRequest)}{typeof latestRule==='string'&&` · ${latestRule}`}</p>}
+          <ProtocolInspector events={events} detailsRef={inspectorRef}/>
           </div></section>
         <div className="grid">
           <section className="panel overview">
@@ -220,15 +307,22 @@ function App(){
             <div className="machine-footer"><span>ALARM <b>{alarmNames[m.alarm]}</b></span><span>TELEMETRY <b>{m.age>2?'Stale':'Fresh'}</b></span><span>STATE <b>v{m.version}</b></span><span>TICK <b>{m.tick}</b></span></div>
           </section>
           <div className="stack">
-            <section className={'panel interlock '+(blocked?'has-block':'')}>
-              <PanelTitle icon={<ShieldAlert size={18}/>} title="Safety interlock" aside={<Tag tone={blocked?'red':'mint'}>{blocked?'Blocked':'Enforced'}</Tag>}/>
-              {blocked?<div className="panel-body"><h3>{names[blocked.action]} rejected</h3><p>{blocked.decision.reason}.</p><div className="evidence"><span>POLICY <b>{blocked.decision.policy_id}</b></span><span>OBSERVED <b>{blocked.decision.observed_temperature} °C</b></span><span>LIMIT <b>{blocked.decision.threshold} °C</b></span></div>
-                <ul className="diagnosis" aria-label="Recently blocked requests">
-                  {blocks.slice(0,5).map(op=><li key={op.id}>{requesterNames[op.requester??'']??'Unknown requester'} · {names[op.action]} blocked · <span>{op.decision.policy_id} ({op.decision.observed_temperature} °C)</span></li>)}
-                </ul></div>:
-                <div className="panel-body"><p>Reset is blocked above <strong>90 °C</strong>. Normal commands require operator approval and a fresh machine state.</p></div>}
+            <section className={'panel interlock '+(resetBlocked?'has-block':'')} aria-label="Safety interlock">
+              <PanelTitle icon={<ShieldAlert size={18}/>} title="Safety interlock" aside={<Tag tone={resetBlocked?'red':resetPolicy?'mint':'neutral'}>{resetBlocked?'Reset blocked':resetPolicy?'Approval required':'Checking policy'}</Tag>}/>
+              <div className="panel-body">
+                {resetPolicy&&<>
+                  <p>{resetPolicy.reason}.</p>
+                  <div className="evidence"><span>CURRENT RESET POLICY <b>{resetPolicy.policy_id}</b></span><span>CURRENT TEMPERATURE <b>{resetPolicy.observed_temperature} °C</b></span><span>RESET LIMIT <b>{resetPolicy.threshold} °C</b></span></div>
+                </>}
+                {blocks.length>0&&<div className="interlock-history">
+                  <h3 id="blocked-requests">Earlier blocked requests</h3>
+                  <ul className="diagnosis" aria-labelledby="blocked-requests">
+                    {blocks.slice(0,5).map(({operation,decision})=><li key={operation.id}>{requesterName(operation)} · {requestName(operation)} · {decision.policy_id} ({decision.observed_temperature} °C)</li>)}
+                  </ul>
+                </div>}
+              </div>
             </section>
-            <section className="panel operator">
+            <section className="panel operator" id="reference-client" tabIndex={-1}>
               <PanelTitle icon={<Bot size={18}/>} title="Reference client" aside={<Tag>{snap?.diagnosis?.mode==='live'?'Live provider':'Demonstration mode'}</Tag>}/>
               <div className="panel-body">
                 {snap?.diagnosis?<><h3>{snap.diagnosis.suspected_fault}</h3><ul className="diagnosis">{snap.diagnosis.evidence.map((e,i)=><li key={i}>{e}</li>)}</ul><p>{snap.diagnosis.uncertainty}</p><p>{snap.diagnosis.expected_outcome}</p>{snap.diagnosis.workflow_action&&<p>Proposal <b>{names[snap.diagnosis.workflow_action]}</b></p>}</>:<p>Read telemetry, alarms, and incident history through MCP to propose a recovery action.</p>}
@@ -238,7 +332,7 @@ function App(){
           </div>
         </div>
         <div className="grid lower">
-          <section className="panel">
+          <section className="panel" id="approval-execution" tabIndex={-1}>
             <PanelTitle icon={<ShieldCheck size={18}/>} title="Approval & execution" aside={focus&&<Tag tone={focus.status==='VERIFIED'?'mint':focus.status==='AWAITING_APPROVAL'?'amber':'neutral'}>{stale?'Stale state':label(focus.status)}</Tag>}/>
             <div className="panel-body">
               {focus?<><h3>{names[focus.action]}</h3><p>Machine v{focus.state_version} · Policy v{focus.policy_version}{focus.status==='AWAITING_APPROVAL'&&` · ${remaining}s remaining`}</p>
@@ -273,7 +367,7 @@ function App(){
               </>:<p>Pending recovery commands appear here with their expected trajectory and approval window.</p>}
             </div>
           </section>
-          <section className="panel controls">
+          <section className="panel controls" id="simulator-controls" tabIndex={-1}>
             <PanelTitle icon={<Cpu size={18}/>} title="Simulator controls" aside={<span className="mono">VIRTUAL CLOCK</span>}/>
             <div className="panel-body"><p>Inject a fault and advance the clock to observe the pump’s response.</p>
               <div className="buttons"><label className="sr-only" htmlFor="fault">Simulated fault</label><select id="fault" value={fault} onChange={e=>setFault(e.target.value)}><option value="overheat">Overheating</option><option value="stale">Stale telemetry</option><option value="timeout">Uncertain response</option><option value="verification">Verification failure</option></select>
@@ -281,7 +375,8 @@ function App(){
               <div className="buttons"><button disabled={busy} onClick={()=>run(()=>api('/simulator/tick',{count:1}))}><Play size={15}/>Advance 1 tick</button><button disabled={busy} onClick={()=>run(()=>api('/simulator/tick',{count:3}))}>Advance 3 ticks</button></div>
               <div className="buttons"><button className="warning-button" disabled={busy||m.temperature<=90} onClick={()=>run(()=>submit('RESET'))}><ShieldAlert size={15}/>Trigger unsafe reset</button><button disabled={busy||!m.running} onClick={()=>run(async()=>{const op=await submit('EMERGENCY_STOP');if(op?.status==='APPROVED')await api('/actions/'+op.id+'/execute',{})})}><Square size={13}/>Emergency stop</button></div>
               <button disabled={busy||m.temperature<=90} onClick={()=>run(()=>api('/client/firewall-check',{}))}>Test reset via MCP</button><div className="buttons control-footer"><button disabled={busy} onClick={()=>run(async()=>{await api('/session/reset',{});setCapability('');setComparison(undefined);setEvidence(undefined)})}><RotateCcw size={14}/>Reset session</button>
-              {blocked?.decision.policy_id==='TEMP_RESET_001'&&<button disabled={busy} onClick={openComparison}><GitFork size={16}/>Compare outcomes</button>}</div>
+              {canCompare&&<button disabled={busy} onClick={openComparison}><GitFork size={16}/>Compare outcomes</button>}
+              {guideOpen&&<a className="guide-return" href="#guided-demo">Guided demo steps</a>}</div>
               <details className="credentials"><summary>MCP connection</summary><button disabled={busy} onClick={()=>run(async()=>setCapability((await api<{token:string}>('/mcp/capability',{})).token))}>Generate MCP capability</button>{capability&&<><label htmlFor="capability">Session bearer token</label><input id="capability" readOnly value={capability}/></>}</details>
             </div>
           </section>
@@ -297,7 +392,7 @@ function App(){
             <p>{comparison.assumption}</p>
             <div className="comparison-table"><table><caption>Sample telemetry and alarms</caption><thead><tr><th>Sample</th><th>Actual</th><th>Hypothetical</th></tr></thead><tbody>{Array.from({length:Math.max(comparison.actual.length,comparison.counterfactual.length)},(_,i)=><tr key={i}><td>{i}</td>{[comparison.actual[i],comparison.counterfactual[i]].map((p,j)=><td key={j}>{p?`${p.temperature} °C · ${alarmNames[p.alarm]} · ${label(p.status)}`:'—'}</td>)}</tr>)}</tbody></table></div>
           </>:<p>Block a hot reset to create a historical decision for comparison.</p>}
-          <button disabled={busy||!blocked} onClick={openComparison}><GitFork size={16}/>{comparison?'Refresh comparison':'Run comparison'}</button></div>
+          <button disabled={busy||!canCompare} onClick={openComparison}><GitFork size={16}/>{comparison?'Refresh comparison':'Run comparison'}</button></div>
         </section>
         <section className="panel timeline">
           <PanelTitle icon={<History size={18}/>} title="Incident trace" aside={trace&&<Tag tone={trace.integrity&&trace.replay_matches?'mint':'red'}>{trace.integrity&&trace.replay_matches?'Integrity verified':'Integrity check failed'}</Tag>}/>
