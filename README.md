@@ -30,11 +30,11 @@ npm --prefix frontend run build
 
 ## Demonstrate the interlock
 
-1. Inject overheating and advance three virtual ticks. The pump reaches 96 °C with a critical alarm.
-2. Trigger the unsafe reset. GhostBus records `TEMP_RESET_001` and preserves the pump state.
-3. Start diagnosis in demonstration mode. Inspect the proposed cooldown and its simulated temperature trajectory.
-4. Approve cooling, execute it, and advance three more ticks. A separate Modbus read confirms recovery at 75 °C.
-5. Compare outcomes in TimeMachine. Inspect the actual recovery and the simulated pump fault from allowing the reset.
+1. Select **Inject overheating** and **Advance 3 ticks**. The simulated pump reaches 96 °C.
+2. Select **Trigger unsafe reset** and **Test reset via MCP**. Both requests hit `TEMP_RESET_001` and the acknowledged write counter stays at zero.
+3. Select **Run reference client** and **Approve cooling**. Advance one tick before selecting **Execute cooling**. GhostBus refuses the stale approval and shows both machine-state versions.
+4. Run the reference client again, approve the fresh proposal, and execute. Advance three ticks and then one more tick. After recovery is verified, open **Protocol inspector** to see one acknowledged write and the independent readback under the same operation ID.
+5. Select **Compare outcomes** to inspect the recorded recovery and the modeled motor fault.
 
 ## Architecture
 
