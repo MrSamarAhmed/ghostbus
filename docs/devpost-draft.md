@@ -2,27 +2,29 @@
 
 ## Tagline
 
-A command firewall between AI clients and legacy industrial machines.
+GhostBus blocks unsafe AI-issued commands to legacy industrial machines.
 
 ## Project description
 
-Industrial pumps still speak protocols like Modbus TCP. AI tools increasingly speak MCP. GhostBus connects those interfaces and gives operators control over which commands can reach the equipment.
+A pump is overheating at 96 °C. The operator console and an MCP client both request a reset. GhostBus blocks both requests under the same 90 °C rule, and the Modbus write counter stays at zero.
 
-GhostBus is a standalone command gateway. A client proposes an operation. GhostBus owns policy enforcement, operator approval, and the controlled Modbus write. ORBIT Machine Guardian, an earlier project, owns a separate fault-diagnosis and recovery-planning loop. [Project comparison](differentiation.md)
+GhostBus is a standalone command firewall for controls engineers who need to govern what AI clients can do to legacy equipment. MCP carries a client's proposal. GhostBus checks the request against policy and enforces operator approval for cooling. Modbus TCP carries the authorized command and supplies the telemetry used to verify recovery. This demo uses a simulated centrifugal pump and real MCP and Modbus TCP exchanges. [Architecture](architecture.md)
 
-In the demo, a simulated pump reaches 96 °C. Two clients request a reset, and both are blocked by the same 90 °C rule. An operator then approves cooling, but the pump state changes before the command executes. GhostBus refuses the stale approval and records the approved and observed versions. After a fresh preview and approval, a Modbus write starts cooling and an independent read verifies recovery.
+In the same incident, an operator approves cooling and the pump state changes before execution. GhostBus refuses the stale approval and records both machine-state versions. A fresh preview and approval allow one cooling write. An independent read under the same operation ID confirms recovery. [Stale approval](screenshots/stale-approval.png) · [Protocol evidence](screenshots/protocol-evidence.png)
 
 TimeMachine reconstructs the incident from recorded events and compares observed recovery with a simulated motor fault from allowing the rejected reset. The demo requires no model credentials.
 
 ## Judge test instructions
 
-Open the app and start a fresh session. Inject overheating and advance three ticks. Select **Trigger unsafe reset** and **Test reset via MCP**. Check the firewall decision and the zero-write counter. Use **Run reference client**, approve cooling and advance one tick before executing. The approval panel shows the refusal. Run the reference client again, approve and execute, then advance three ticks and one more tick. After recovery is verified, open **Protocol inspector** to see the write acknowledgement and independent readback under one operation ID. Select **Compare outcomes** to view the alternate scenario.
+1. **See both resets blocked.** In a fresh session, select **Inject overheating** and **Advance 3 ticks**. Select **Trigger unsafe reset** and **Test reset via MCP**. Confirm both requests cite `TEMP_RESET_001`, with zero applied operations and zero Modbus write acknowledgements.
+2. **See an old approval refused.** Select **Run reference client** and **Approve cooling**. Advance one tick, then select **Execute cooling**. Look for `STATE_VERSION_001` and the two state versions.
+3. **Verify the recovery.** Run the reference client again, approve, execute, and advance three ticks and then one more tick. In **Protocol inspector**, find the write acknowledgement and independent readback for the same operation ID. Select **Compare outcomes** to see the recorded recovery and modeled motor fault.
 
 ## How Kiro was used
 
-Kiro CLI read the recovery-workflow spec and drafted a read-only evidence view for commands with an unknown outcome. Its draft informed the audit query, operator UI, and tests for timeout and incident isolation. During integration we corrected how the view distinguishes confirmed readback from simulator state after a missing acknowledgement. The submission build passed 29 Python tests, three browser tests, and the production build. In a separate Kiro CLI session, the GhostBus MCP tool returned 72 °C and NORMAL from the running simulator. Kiro also triggered two file-save hooks automatically. They passed one protocol test and four simulator property tests. [Kiro development record](kiro-handoff.md) · [Saved MCP and hook evidence](kiro-evidence.md)
+Kiro CLI read recovery requirements `FLOW-04` and `FLOW-05` and drafted the audit query, operator evidence view, and tests for a command whose acknowledgement went missing. We reviewed and integrated that draft. The view keeps the outcome unknown and shows confirmed telemetry separately from the simulator's continuation. In a separate session, Kiro called `get_machine_state` over MCP and received 72 °C and `NORMAL` from the running simulator. A Kiro file save also triggered two hooks automatically, passing one protocol interoperability test and four simulator property tests. [Recovery requirements](../.kiro/specs/recovery-workflow/requirements.md) · [Kiro development record](kiro-handoff.md) · [Saved MCP and hook evidence](kiro-evidence.md)
 
-Kiro's saved sessions show that it loaded the repository steering for architecture, safety, and testing during both the MCP read and the file-save verification. The property-test hook ran Hypothesis checks that generate temperatures above the reset limit, simulator command sequences, and guarded-execution cases to verify determinism, idempotency, and replay consistency. [Steering](../.kiro/steering) · [Property tests](../tests/test_properties.py)
+Kiro's saved sessions show that it loaded the repository steering for architecture, safety, and testing during both the MCP read and the file-save verification. The submission build passed 29 Python tests, three browser tests, and the production build. [Steering](../.kiro/steering) · [Verification report](verification-report.md)
 
 ## Items to complete before submission
 
