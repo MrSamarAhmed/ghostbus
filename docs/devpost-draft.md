@@ -8,6 +8,8 @@ A command firewall between AI clients and legacy industrial machines.
 
 Industrial pumps still speak protocols like Modbus TCP. AI tools increasingly speak MCP. GhostBus connects those interfaces and gives operators control over which commands can reach the equipment.
 
+GhostBus is a standalone command gateway. A client proposes an operation. GhostBus owns policy enforcement, operator approval, and the controlled Modbus write. ORBIT Machine Guardian, an earlier project, owns a separate fault-diagnosis and recovery-planning loop. [Project comparison](differentiation.md)
+
 In the demo, a simulated pump reaches 96 °C. Two clients request a reset, and both are blocked by the same 90 °C rule. An operator then approves cooling, but the pump state changes before the command executes. GhostBus refuses the stale approval and records the approved and observed versions. After a fresh preview and approval, a Modbus write starts cooling and an independent read verifies recovery.
 
 TimeMachine reconstructs the incident from recorded events and compares observed recovery with a simulated motor fault from allowing the rejected reset. The demo requires no model credentials.

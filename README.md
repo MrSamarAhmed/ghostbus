@@ -4,6 +4,8 @@
 
 GhostBus is an agent-independent MCP-to-Modbus command firewall for one simulated centrifugal pump. It brings legacy Modbus TCP telemetry into MCP, checks proposed actions against deterministic policy, waits for operator approval when required, and independently verifies outcomes. TimeMachine reconstructs the incident and shows the simulated consequences of a different decision.
 
+ORBIT Machine Guardian investigates faults and plans recovery. GhostBus governs commands proposed by a client. The demo shows two rejected reset requests with zero Modbus writes, followed by one newly approved cooling write and its independent readback. [Portfolio comparison](docs/differentiation.md)
+
 ![GhostBus blocks a 96 °C reset and previews an approved cooling path](docs/screenshots/interlock.png)
 
 [Machine overview](docs/screenshots/console.png) · [TimeMachine comparison](docs/screenshots/timemachine.png) · [Mobile console](docs/screenshots/mobile.png)
@@ -84,4 +86,4 @@ The verification suite covers policy boundaries, generated state and retry seque
 
 The project uses an illustrative simulator, session-based operator identity, a limited protocol profile, and a single application replica. Audit hashes detect edits under the stated trust model. Release notes describe the remaining public demo and Kiro work. Released under the [MIT License](LICENSE).
 
-[ORBIT comparison](docs/differentiation.md) · [Capability profile](docs/capability-manifest.md)
+[Capability profile](docs/capability-manifest.md)
